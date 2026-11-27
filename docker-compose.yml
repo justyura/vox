@@ -1,7 +1,7 @@
 services:
   minio:
     image: minio/minio
-    restart: always
+    restart: unless-stopped
     ports:
       - "9000:9000"
       - "127.0.0.1:9001:9001"
@@ -13,7 +13,7 @@ services:
       - ${MINIO_DATA_DIR:-./minio-data}:/data
   userdb:
     image: postgres:16-alpine
-    restart: always
+    restart: unless-stopped
     ports:
       - "5432:5432"
     environment:
@@ -25,7 +25,7 @@ services:
 
   filedb:
     image: postgres:16-alpine
-    restart: always
+    restart: unless-stopped
     ports:
       - "5433:5432"
     environment:
@@ -37,7 +37,7 @@ services:
 
   taskdb:
     image: postgres:16-alpine
-    restart: always
+    restart: unless-stopped
     ports:
       - "5434:5432"
     environment:
@@ -49,7 +49,7 @@ services:
 
   rabbitmq:
     image: rabbitmq:management-alpine
-    restart: always
+    restart: unless-stopped
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -61,7 +61,7 @@ services:
 
   api:
     image: vox-api:dev
-    restart: always
+    restart: unless-stopped
     ports:
       - "8081:8081"
     environment:
@@ -72,7 +72,7 @@ services:
 
   web:
     image: nginx:alpine
-    restart: always
+    restart: unless-stopped
     ports:
       - "8080:80"
     volumes:
@@ -81,7 +81,7 @@ services:
 
   file:
     image: vox-file:dev
-    restart: always
+    restart: unless-stopped
     ports:
       - "50051:50051"
     environment:
@@ -100,7 +100,7 @@ services:
 
   task:
     image: vox-task:dev
-    restart: always
+    restart: unless-stopped
     ports:
       - "50052:50052"
     environment:
@@ -111,21 +111,21 @@ services:
 
   worker:
     image: vox-worker:dev
-    restart: always
+    restart: unless-stopped
     environment:
       TASK_SERVER_ADDR: task:50052
       RABBITMQ_ADDR: amqp://vox:vox@rabbitmq:5672
 
   transcoder:
     image: vox-transcode:dev
-    restart: always
+    restart: unless-stopped
     environment:
       TASK_SERVER_ADDR: task:50052
       RABBITMQ_ADDR: amqp://vox:vox@rabbitmq:5672
 
   vocab:
     image: vox-vocab:dev
-    restart: always
+    restart: unless-stopped
     environment:
       DICT_PATH: /data/ecdit.csv
     volumes:
