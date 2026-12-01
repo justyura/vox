@@ -3,106 +3,96 @@ package transcriber
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"strings"
+	"time"
 
-	"github.com/ggerganov/whisper.cpp/bindings/go/pkg/whisper"
-	"github.com/go-audio/wav"
+	"github.com/ardanlabs/kronk/sdk/bucky"
+	"github.com/ardanlabs/kronk/sdk/bucky/model"
+	buckylibs "github.com/ardanlabs/kronk/sdk/tools/bucky/libs"
+
 	"github.com/justyura/vox/04_transcriberService/internal/transcript"
 )
 
+// Whisper 通过 bucky（purego 调用 whisper.cpp 动态库）做本地转写，不需要 cgo。
 type Whisper struct {
-	model whisper.Model
+	b *bucky.Bucky
 }
 
+// New 下载（首次）并加载 whisper.cpp 动态库，然后加载模型。
 func New(modelPath string) (*Whisper, error) {
-	model, err := whisper.New(modelPath)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	// 1. 找到或下载适合本机的 libwhisper（Mac 上是 Metal 版，缓存在 ~/.kronk）
+	lib, err := buckylibs.New(
+		buckylibs.WithDetect(ctx, bucky.FmtLogger),
+		buckylibs.WithValidation(true),
+	)
 	if err != nil {
-		return nil, fmt.Errorf("load model %q: %w", modelPath, err)
+		return nil, fmt.Errorf("bucky libs: %w", err)
 	}
-	return &Whisper{
-		model: model,
-	}, nil
+	if _, err := lib.Download(ctx, bucky.FmtLogger); err != nil {
+		return nil, fmt.Errorf("bucky download libs: %w", err)
+	}
+
+	// 2. 加载动态库（进程内只需要一次）
+	if err := bucky.Init(bucky.WithLibPath(lib.LibsPath())); err != nil {
+		return nil, fmt.Errorf("bucky init: %w", err)
+	}
+
+	// 3. 加载模型
+	b, err := bucky.New(
+		model.WithModelPath(modelPath),
+		model.WithUseGPU(true),
+		model.WithLog(bucky.FmtLogger),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("bucky load model: %w", err)
+	}
+
+	return &Whisper{b: b}, nil
 }
 
+// Close 释放模型。
+func (w *Whisper) Close(ctx context.Context) error {
+	return w.b.Unload(ctx)
+}
+
+// Transcribe 转写一个音频文件。language 为空或 "auto" 时由 whisper 自动检测。
 func (w *Whisper) Transcribe(ctx context.Context, wavePath string, language string) (transcript.Result, error) {
-	wctx, err := w.model.NewContext()
+	f, err := os.Open(wavePath)
 	if err != nil {
-		return transcript.Result{}, fmt.Errorf("new context: %w", err)
+		return transcript.Result{}, fmt.Errorf("open audio: %w", err)
 	}
-	if language == "" {
-		language = "auto"
-	}
-	if err := wctx.SetLanguage(language); err != nil {
-		return transcript.Result{}, fmt.Errorf("set language: %w", err)
-	}
-	wctx.SetBeamSize(5)
+	defer f.Close()
 
-	data, err := readWAV(wavePath)
+	opts := []model.TranscribeOption{
+		model.WithBeamSize(5),
+	}
+	if language != "" && language != "auto" {
+		opts = append(opts, model.WithLanguage(language))
+	}
+
+	tr, err := w.b.TranscribeFile(ctx, f, opts...)
 	if err != nil {
-		return transcript.Result{}, err
-	}
-	if len(data) == 0 {
-		return transcript.Result{}, fmt.Errorf("empty audio data")
+		return transcript.Result{}, fmt.Errorf("transcribe: %w", err)
 	}
 
-	// no segment callback: that path reports a single segment spanning the
-	// whole 30s window with a bogus end time. pull the real segments instead.
-	if err := wctx.Process(data, nil, nil, nil); err != nil {
-		return transcript.Result{}, fmt.Errorf("process: %w", err)
+	res := transcript.Result{
+		Text:     strings.TrimSpace(tr.Text),
+		Segments: make([]transcript.Segment, 0, len(tr.Segments)),
 	}
-
-	var b strings.Builder
-	segments := make([]transcript.Segment, 0)
-	for {
-		seg, err := wctx.NextSegment()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return transcript.Result{}, fmt.Errorf("next segment: %w", err)
-		}
-		// raw text for the full transcript -- whisper puts inter-word spacing
-		// in there for English, and correctly none for Chinese
-		b.WriteString(seg.Text)
-
-		text := strings.TrimSpace(seg.Text)
+	for _, s := range tr.Segments {
+		text := strings.TrimSpace(s.Text)
 		if text == "" {
 			continue
 		}
-		segments = append(segments, transcript.Segment{
-			StartMS: seg.Start.Milliseconds(),
-			EndMS:   seg.End.Milliseconds(),
+		res.Segments = append(res.Segments, transcript.Segment{
+			StartMS: s.StartMs,
+			EndMS:   s.EndMs,
 			Text:    text,
 		})
 	}
-
-	return transcript.Result{
-		Text:     strings.TrimSpace(b.String()),
-		Segments: segments,
-	}, nil
-}
-
-// readWAV decodes a WAV file into float32 samples, requiring the format
-// whisper expects: 16kHz, single channel.
-func readWAV(path string) ([]float32, error) {
-	fh, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("open %q: %w", path, err)
-	}
-	defer fh.Close()
-
-	dec := wav.NewDecoder(fh)
-	buf, err := dec.FullPCMBuffer()
-	if err != nil {
-		return nil, fmt.Errorf("decode wav: %w", err)
-	}
-	if dec.SampleRate != whisper.SampleRate {
-		return nil, fmt.Errorf("unsupported sample rate %d (want %d); re-encode with: ffmpeg -i in -ar 16000 -ac 1 out.wav", dec.SampleRate, whisper.SampleRate)
-	}
-	if dec.NumChans != 1 {
-		return nil, fmt.Errorf("unsupported channel count %d (want mono)", dec.NumChans)
-	}
-	return buf.AsFloat32Buffer().Data, nil
+	return res, nil
 }
