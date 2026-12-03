@@ -14,7 +14,7 @@ import (
 // SignUp handles user registration by creating a new user in the database and generating a JWT token for authentication.
 func SignUp(store meta.Store, jwtsecret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		email := c.PostForm("email")
+		email := strings.ToLower(strings.TrimSpace(c.PostForm("email")))
 		password := c.PostForm("password")
 		if email == "" || password == "" {
 			c.JSON(400, gin.H{
@@ -55,7 +55,7 @@ func SignUp(store meta.Store, jwtsecret string) gin.HandlerFunc {
 // Login handles user authentication by verifying the provided email and password against the stored credentials in the database, and generates a JWT token if the authentication is successful.
 func Login(store meta.Store, jwtsecret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		email := c.PostForm("email")
+		email := strings.ToLower(strings.TrimSpace(c.PostForm("email")))
 		password := c.PostForm("password")
 		if email == "" || password == "" {
 			c.JSON(400, gin.H{
