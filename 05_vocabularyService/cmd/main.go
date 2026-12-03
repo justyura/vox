@@ -241,13 +241,13 @@ func extract(text string) []Result {
 	}
 
 	sort.Slice(results, func(i, j int) bool {
-		// 出现次数越多，越靠前
-		if results[i].Count != results[j].Count {
-			return results[i].Count > results[j].Count
+		// 越生僻越靠前
+		if results[i].Rank != results[j].Rank {
+			return results[i].Rank > results[j].Rank
 		}
 
-		// 次数相同，越生僻越靠前
-		return results[i].Rank > results[j].Rank
+		// 一样生僻时，出现次数多的靠前
+		return results[i].Count > results[j].Count
 	})
 
 	return results
