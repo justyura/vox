@@ -7,9 +7,11 @@ import (
 	"testing"
 )
 
-// 给它一段英文 → 得到生词列表，越生僻越靠前
-func TestExtract_RarestFirst(t *testing.T) {
-	// ---- 准备：一个只有 4 个词的小词典 ----
+// Feature: 生词提取 — 从一段英文里挑出用户可能不认识的词
+
+// Scenario: 生词列表里，越生僻的词越靠前
+func TestExtract(t *testing.T) {
+	// Given: 一个只有 4 个词的小词典，一段英文：ubiquitous 出现 2 次，更生僻的 serendipity 出现 1 次
 	dict = map[string]Entry{
 		"the":         {Tag: "zk gk", Rank: 1, Translation: "art. 这个"}, // 基础词，不要
 		"cat":         {Tag: "zk", Rank: 2000, Translation: "n. 猫"},    // 基础词，不要
@@ -18,12 +20,12 @@ func TestExtract_RarestFirst(t *testing.T) {
 	}
 	body := strings.NewReader(`{"text": "The ubiquitous cat. The ubiquitous serendipity."}`)
 
-	// ---- 执行：发一个 POST /v1/extract ----
+	// When: 发一个 POST /v1/extract
 	req := httptest.NewRequest("POST", "/v1/extract", body)
 	rec := httptest.NewRecorder()
 	handleExtract(rec, req)
 
-	// ---- 检查：得到两个生词，更生僻的 serendipity 在前 ----
+	// Then: 只有两个生词，serendipity 在前
 	var resp ExtractResponse
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("返回的不是合法 JSON: %v", err)

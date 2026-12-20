@@ -1,0 +1,198 @@
+package service
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/justyura/vox/03_taskService/internal/model"
+)
+
+// Feature: 任务状态机 — 转写任务先转码，再按音频长短派到 short 或 long 队列，最后完成
+
+// Scenario: 60 秒的音频走完全部阶段：transcode → transcribe-short → completed
+func TestShortAudio(t *testing.T) {
+	// Given: 门槛 300 秒；数据库、02、队列都是假的
+	store := newFakeStore()
+	files := newFakeFiles()
+	queue := &fakeQueue{}
+	ts := NewTaskServer(store, files, queue, 300)
+	ctx := context.Background()
+
+	// When: 建一个转写任务
+	// Then: 派到 transcode 队列，stage transcode，状态 dispatched
+	taskID, err := ts.CreateTask(ctx, uuid.New(), uuid.New(), "transcribe", "en")
+	if err != nil {
+		t.Fatalf("CreateTask 出错: %v", err)
+	}
+	if !sameList(queue.sentTo, []string{"transcode"}) {
+		t.Fatalf("建任务: 派发到 %v, 想要 [transcode]", queue.sentTo)
+	}
+	task := store.tasks[taskID]
+	if task.Stage != "transcode" || task.Status != model.StatusDispatched {
+		t.Errorf("建任务: stage=%s status=%s, 想要 transcode / dispatched", task.Stage, task.Status)
+	}
+
+	// When: 转码完成，输出是 60 秒的 wav
+	// Then: 派到 transcribe-short，stage 跟着变，状态 dispatched
+	files.completeSize = 32000 * 60
+	if err := ts.ReportStage(ctx, taskID, model.StatusCompleted); err != nil {
+		t.Fatalf("转码完成 ReportStage 出错: %v", err)
+	}
+	if !sameList(queue.sentTo, []string{"transcode", "transcribe-short"}) {
+		t.Fatalf("转码完成: 派发记录 %v, 想要 [transcode transcribe-short]", queue.sentTo)
+	}
+	task = store.tasks[taskID]
+	if task.Stage != "transcribe-short" || task.Status != model.StatusDispatched {
+		t.Errorf("转码完成: stage=%s status=%s, 想要 transcribe-short / dispatched", task.Stage, task.Status)
+	}
+
+	// When: 转写完成
+	// Then: 任务 completed，不再派发
+	if err := ts.ReportStage(ctx, taskID, model.StatusCompleted); err != nil {
+		t.Fatalf("转写完成 ReportStage 出错: %v", err)
+	}
+	if store.tasks[taskID].Status != model.StatusCompleted {
+		t.Errorf("转写完成: status=%s, 想要 completed", store.tasks[taskID].Status)
+	}
+	if len(queue.sentTo) != 2 {
+		t.Errorf("转写完成: 又派发了，记录 %v", queue.sentTo)
+	}
+}
+
+// Scenario: 600 秒的音频转码完以后去 transcribe-long
+func TestLongAudio(t *testing.T) {
+	// Given: 门槛 300 秒，已经建好一个转写任务
+	store := newFakeStore()
+	files := newFakeFiles()
+	queue := &fakeQueue{}
+	ts := NewTaskServer(store, files, queue, 300)
+	ctx := context.Background()
+
+	taskID, err := ts.CreateTask(ctx, uuid.New(), uuid.New(), "transcribe", "en")
+	if err != nil {
+		t.Fatalf("CreateTask 出错: %v", err)
+	}
+
+	// When: 转码完成，输出是 600 秒的 wav
+	files.completeSize = 32000 * 600
+	if err := ts.ReportStage(ctx, taskID, model.StatusCompleted); err != nil {
+		t.Fatalf("ReportStage 出错: %v", err)
+	}
+
+	// Then: 第二站是 transcribe-long
+	if !sameList(queue.sentTo, []string{"transcode", "transcribe-long"}) {
+		t.Errorf("派发记录 %v, 想要 [transcode transcribe-long]", queue.sentTo)
+	}
+}
+
+// 工具函数
+
+// fakeStore：用 map 代替 postgres
+type fakeStore struct {
+	tasks map[uuid.UUID]model.Task
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{tasks: map[uuid.UUID]model.Task{}}
+}
+
+func (s *fakeStore) Create(ctx context.Context, t *model.Task) error {
+	s.tasks[t.TaskID] = *t
+	return nil
+}
+
+func (s *fakeStore) List(ctx context.Context, user uuid.UUID) ([]model.Task, error) {
+	var out []model.Task
+	for _, t := range s.tasks {
+		if t.UserID == user {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) Get(ctx context.Context, taskID uuid.UUID) (model.Task, error) {
+	return s.tasks[taskID], nil
+}
+
+func (s *fakeStore) UpdateStatus(ctx context.Context, taskID uuid.UUID, status string) error {
+	t := s.tasks[taskID]
+	t.Status = status
+	s.tasks[taskID] = t
+	return nil
+}
+
+// 和 postgres 的 SQL 一样：换 stage，旧的结果文件变成"转码文件"，记下新的结果文件，状态 dispatched
+func (s *fakeStore) Advance(ctx context.Context, taskID uuid.UUID, stage string, outputFileID uuid.UUID) error {
+	t := s.tasks[taskID]
+	t.Stage = stage
+	t.TranscodedFileID = uuid.NullUUID{UUID: t.OutputFileID, Valid: true}
+	t.OutputFileID = outputFileID
+	t.Status = model.StatusDispatched
+	s.tasks[taskID] = t
+	return nil
+}
+
+func (s *fakeStore) ListByInput(ctx context.Context, userID, inputFileID uuid.UUID) ([]model.Task, error) {
+	var out []model.Task
+	for _, t := range s.tasks {
+		if t.UserID == userID && t.InputFileID == inputFileID {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) DeleteByInput(ctx context.Context, userID, inputFileID uuid.UUID) error {
+	for id, t := range s.tasks {
+		if t.UserID == userID && t.InputFileID == inputFileID {
+			delete(s.tasks, id)
+		}
+	}
+	return nil
+}
+
+// fakeFiles：假的 02 服务。completeSize 是"完成上传"时返回的文件大小
+type fakeFiles struct {
+	completeSize int64
+}
+
+func newFakeFiles() *fakeFiles {
+	return &fakeFiles{}
+}
+
+func (f *fakeFiles) Request(ctx context.Context, userID, inputFileID uuid.UUID, resultFileName string) (string, string, uuid.UUID, error) {
+	return "https://oss.example/in/" + inputFileID.String(), "https://oss.example/out/" + resultFileName, uuid.New(), nil
+}
+
+func (f *fakeFiles) Complete(ctx context.Context, userID, fileID uuid.UUID) (int64, error) {
+	return f.completeSize, nil
+}
+
+func (f *fakeFiles) Delete(ctx context.Context, userID, fileID uuid.UUID) error {
+	return nil
+}
+
+// fakeQueue：假的 RabbitMQ，按顺序记下每次派发到哪个队列
+type fakeQueue struct {
+	sentTo []string
+}
+
+func (q *fakeQueue) Distribute(ctx context.Context, jobID uuid.UUID, inputURL, outputURL string, taskType string, language string) error {
+	q.sentTo = append(q.sentTo, taskType)
+	return nil
+}
+
+// sameList 判断两个字符串列表是否完全一样（顺序也要一样）
+func sameList(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

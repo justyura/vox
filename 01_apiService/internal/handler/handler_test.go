@@ -12,15 +12,22 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/justyura/vox/01_apiService/internal/meta"
 	"github.com/justyura/vox/01_apiService/internal/model"
+	filepb "github.com/justyura/vox/02_fileService/proto"
+	taskpb "github.com/justyura/vox/03_taskService/proto"
+	"google.golang.org/grpc"
 )
 
 const testSecret = "test-secret"
 
-// 一个用户的完整流程：注册 → 登录（先输错，再输对）→ 带 token 问"我是谁"
-func TestAccount_SignupLoginWhoami(t *testing.T) {
-	r := newRouter(newFakeStore())
+// Feature: 账号 — 用户能注册、登录，并带着 token 被系统认出来
 
-	// ---- 1. 注册 → 200，有 token ----
+// Scenario: 注册 → 先输错密码、再输对 → 带 token 问"我是谁"
+func TestAccount(t *testing.T) {
+	// Given: 一个空的系统
+	r := newRouter(newFakeStore(), newFakeFileClient(), newFakeTaskClient())
+
+	// When: 用 a@b.com / secret123 注册
+	// Then: 200，有 token
 	rec := do(r, "POST", "/api/v1/signup", form("email", "a@b.com", "password", "secret123"), "")
 	if rec.Code != 200 {
 		t.Fatalf("注册: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
@@ -29,13 +36,15 @@ func TestAccount_SignupLoginWhoami(t *testing.T) {
 		t.Fatalf("注册: 返回里没有 token: %s", rec.Body)
 	}
 
-	// ---- 2. 登录输错密码 → 401 ----
+	// When: 用错误的密码登录
+	// Then: 401
 	rec = do(r, "POST", "/api/v1/login", form("email", "a@b.com", "password", "wrong"), "")
 	if rec.Code != 401 {
 		t.Fatalf("密码错误: 状态码 %d, 想要 401, 返回 %s", rec.Code, rec.Body)
 	}
 
-	// ---- 3. 登录输对密码 → 200，有 token ----
+	// When: 用正确的密码登录
+	// Then: 200，有 token
 	rec = do(r, "POST", "/api/v1/login", form("email", "a@b.com", "password", "secret123"), "")
 	if rec.Code != 200 {
 		t.Fatalf("登录: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
@@ -45,7 +54,8 @@ func TestAccount_SignupLoginWhoami(t *testing.T) {
 		t.Fatalf("登录: 返回里没有 token: %s", rec.Body)
 	}
 
-	// ---- 4. 带着 token 问"我是谁" → 200，是 a@b.com ----
+	// When: 带着 token 问"我是谁"
+	// Then: 200，是 a@b.com
 	rec = do(r, "GET", "/api/v1/whoami", nil, token)
 	if rec.Code != 200 {
 		t.Fatalf("whoami: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
@@ -53,38 +63,200 @@ func TestAccount_SignupLoginWhoami(t *testing.T) {
 	var who struct {
 		Email string `json:"email"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &who); err != nil {
-		t.Fatalf("whoami 返回的不是 JSON: %v", err)
-	}
+	decode(t, rec, &who)
 	if who.Email != "a@b.com" {
 		t.Errorf("whoami: email 得到 %s, 想要 a@b.com", who.Email)
 	}
 }
 
-// 邮箱不区分大小写：A@B.com 注册，a@b.com 能登录，也不能再注册一次
-func TestAccount_EmailIgnoresCase(t *testing.T) {
-	r := newRouter(newFakeStore())
+// Scenario: 邮箱不区分大小写，A@B.com 和 a@b.com 是同一个人
+func TestEmailIgnoresCase(t *testing.T) {
+	// Given: 一个空的系统
+	r := newRouter(newFakeStore(), newFakeFileClient(), newFakeTaskClient())
 
-	// ---- 1. 用大写邮箱注册 → 200 ----
+	// When: 用 A@B.com 注册
+	// Then: 200
 	rec := do(r, "POST", "/api/v1/signup", form("email", "A@B.com", "password", "secret123"), "")
 	if rec.Code != 200 {
 		t.Fatalf("注册: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
 	}
 
-	// ---- 2. 用小写邮箱登录 → 200，是同一个人 ----
+	// When: 用 a@b.com 登录
+	// Then: 200，认出是同一个人
 	rec = do(r, "POST", "/api/v1/login", form("email", "a@b.com", "password", "secret123"), "")
 	if rec.Code != 200 {
 		t.Errorf("小写登录: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
 	}
 
-	// ---- 3. 用小写邮箱再注册 → 409，已经存在 ----
+	// When: 用 a@b.com 再注册一次
+	// Then: 409，已经存在
 	rec = do(r, "POST", "/api/v1/signup", form("email", "a@b.com", "password", "other"), "")
 	if rec.Code != 409 {
 		t.Errorf("小写再注册: 状态码 %d, 想要 409, 返回 %s", rec.Code, rec.Body)
 	}
 }
 
-// ---------- 工具 ----------
+// Feature: 文件 — 用户上传、查看、下载、删除自己的文件；01 只负责认人和转话给 02
+
+// Scenario: 申请上传 talk.mp3 → 完成 → 列表里有它 → 拿到下载地址 → 删除
+// 每一步转给 02 的 user_id 都必须是 token 里的那个人
+func TestFiles(t *testing.T) {
+	// Given: a@b.com 已登录；02、03 是假的
+	store := newFakeStore()
+	files := newFakeFileClient()
+	tasks := newFakeTaskClient()
+	r := newRouter(store, files, tasks)
+	token, userID := signup(t, r, store)
+
+	// When: 申请上传 talk.mp3
+	// Then: 200，有 file_id 和 upload_url；转给 02 的 user_id 是 token 里的
+	rec := do(r, "POST", "/api/v1/upload", form("filename", "talk.mp3"), token)
+	if rec.Code != 200 {
+		t.Fatalf("申请上传: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
+	}
+	var up struct {
+		FileID    string `json:"file_id"`
+		UploadURL string `json:"upload_url"`
+	}
+	decode(t, rec, &up)
+	if up.FileID == "" || up.UploadURL == "" {
+		t.Fatalf("申请上传: 缺 file_id 或 upload_url: %s", rec.Body)
+	}
+	if files.lastUserID != userID {
+		t.Errorf("申请上传: 转给 02 的 user_id 是 %s, 想要 token 里的 %s", files.lastUserID, userID)
+	}
+
+	// When: 告诉服务器传完了
+	// Then: 200，size 是 1234
+	rec = do(r, "POST", "/api/v1/files/"+up.FileID+"/complete", nil, token)
+	if rec.Code != 200 {
+		t.Fatalf("完成上传: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
+	}
+	var done struct {
+		Size int64 `json:"size"`
+	}
+	decode(t, rec, &done)
+	if done.Size != 1234 {
+		t.Errorf("完成上传: size 得到 %d, 想要 1234", done.Size)
+	}
+	if files.lastUserID != userID {
+		t.Errorf("完成上传: 转给 02 的 user_id 是 %s, 想要 %s", files.lastUserID, userID)
+	}
+
+	// When: 看我的文件列表
+	// Then: 200，里面只有 talk.mp3
+	rec = do(r, "GET", "/api/v1/listfiles", nil, token)
+	if rec.Code != 200 {
+		t.Fatalf("文件列表: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
+	}
+	var list struct {
+		Files []*filepb.FileInfo `json:"files"`
+	}
+	decode(t, rec, &list)
+	if len(list.Files) != 1 || list.Files[0].FileName != "talk.mp3" {
+		t.Errorf("文件列表: 得到 %s, 想要只有 talk.mp3", rec.Body)
+	}
+	if files.lastUserID != userID {
+		t.Errorf("文件列表: 转给 02 的 user_id 是 %s, 想要 %s", files.lastUserID, userID)
+	}
+
+	// When: 下载
+	// Then: 200，有 download_url
+	rec = do(r, "GET", "/api/v1/download/"+up.FileID, nil, token)
+	if rec.Code != 200 {
+		t.Fatalf("下载: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
+	}
+	var dl struct {
+		DownloadURL string `json:"download_url"`
+	}
+	decode(t, rec, &dl)
+	if dl.DownloadURL == "" {
+		t.Errorf("下载: 返回里没有 download_url: %s", rec.Body)
+	}
+	if files.lastUserID != userID {
+		t.Errorf("下载: 转给 02 的 user_id 是 %s, 想要 %s", files.lastUserID, userID)
+	}
+
+	// When: 删除
+	// Then: 204，02 里文件没了，03 里它的任务也删了
+	rec = do(r, "DELETE", "/api/v1/files/"+up.FileID, nil, token)
+	if rec.Code != 204 {
+		t.Fatalf("删除: 状态码 %d, 想要 204, 返回 %s", rec.Code, rec.Body)
+	}
+	if len(files.files) != 0 {
+		t.Errorf("删除: 02 里还剩 %d 个文件, 想要 0 个", len(files.files))
+	}
+	if files.lastUserID != userID {
+		t.Errorf("删除: 转给 02 的 user_id 是 %s, 想要 %s", files.lastUserID, userID)
+	}
+	if tasks.deletedInput != up.FileID {
+		t.Errorf("删除: 转给 03 删除任务的文件是 %q, 想要 %s", tasks.deletedInput, up.FileID)
+	}
+}
+
+// Feature: 任务 — 用户建转写任务、查看任务；01 只负责认人和转话给 03
+
+// Scenario: 建转写任务 → 列表里有它 → 能查到它
+// 转给 03 的 user_id 必须是 token 里的那个人
+func TestTasks(t *testing.T) {
+	// Given: a@b.com 已登录；03 是假的
+	store := newFakeStore()
+	tasks := newFakeTaskClient()
+	r := newRouter(store, newFakeFileClient(), tasks)
+	token, userID := signup(t, r, store)
+
+	// When: 建一个转写任务（file-1，en）
+	// Then: 200，有 task_id；参数和 token 里的 user_id 原样转给 03
+	body := `{"input_file_id":"file-1","type":"transcribe","language":"en"}`
+	rec := doJSON(r, "POST", "/api/v1/tasks", body, token)
+	if rec.Code != 200 {
+		t.Fatalf("建任务: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
+	}
+	var created struct {
+		TaskID string `json:"task_id"`
+	}
+	decode(t, rec, &created)
+	if created.TaskID == "" {
+		t.Fatalf("建任务: 返回里没有 task_id: %s", rec.Body)
+	}
+	got := tasks.created
+	if got.UserId != userID || got.InputFileId != "file-1" || got.Type != "transcribe" || got.Language != "en" {
+		t.Errorf("建任务: 转给 03 的是 %+v, 想要 user=%s file-1 transcribe en", got, userID)
+	}
+
+	// When: 看我的任务列表
+	// Then: 200，里面只有它
+	rec = do(r, "GET", "/api/v1/tasks", nil, token)
+	if rec.Code != 200 {
+		t.Fatalf("任务列表: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
+	}
+	var list struct {
+		Tasks []*taskpb.Task `json:"tasks"`
+	}
+	decode(t, rec, &list)
+	if len(list.Tasks) != 1 || list.Tasks[0].TaskId != created.TaskID {
+		t.Errorf("任务列表: 得到 %s, 想要只有 %s", rec.Body, created.TaskID)
+	}
+	if tasks.listedUser != userID {
+		t.Errorf("任务列表: 转给 03 的 user_id 是 %s, 想要 %s", tasks.listedUser, userID)
+	}
+
+	// When: 查这个任务
+	// Then: 200，就是它
+	rec = do(r, "GET", "/api/v1/tasks/"+created.TaskID, nil, token)
+	if rec.Code != 200 {
+		t.Fatalf("查任务: 状态码 %d, 想要 200, 返回 %s", rec.Code, rec.Body)
+	}
+	var one struct {
+		Task *taskpb.Task `json:"task"`
+	}
+	decode(t, rec, &one)
+	if one.Task == nil || one.Task.TaskId != created.TaskID {
+		t.Errorf("查任务: 得到 %s, 想要 %s", rec.Body, created.TaskID)
+	}
+}
+
+// 工具函数
 
 // fakeStore：用 map 代替 postgres，key 是邮箱
 type fakeStore struct {
@@ -108,8 +280,92 @@ func (s *fakeStore) GetUserByEmail(ctx context.Context, email string) (*model.Us
 	return s.users[email], nil
 }
 
-// newRouter 照着 cmd/main.go 接上账号相关的路由
-func newRouter(store meta.Store) *gin.Engine {
+// fakeFileClient：假的 02 服务。用 map 存文件，并记下最近一次收到的 user_id。
+// 嵌入 interface，没用到的 gRPC 方法不用写。
+type fakeFileClient struct {
+	filepb.FileManagerClient
+	files      map[string]*filepb.FileInfo
+	lastUserID string
+}
+
+func newFakeFileClient() *fakeFileClient {
+	return &fakeFileClient{files: map[string]*filepb.FileInfo{}}
+}
+
+func (f *fakeFileClient) Upload(ctx context.Context, req *filepb.UploadRequest, opts ...grpc.CallOption) (*filepb.UploadReply, error) {
+	f.lastUserID = req.UserId
+	f.files["file-1"] = &filepb.FileInfo{FileId: "file-1", Owner: req.UserId, FileName: req.Filename}
+	return &filepb.UploadReply{FileId: "file-1", UploadUrl: "https://oss.example/upload/file-1"}, nil
+}
+
+func (f *fakeFileClient) CompleteUpload(ctx context.Context, req *filepb.CompleteUploadRequest, opts ...grpc.CallOption) (*filepb.CompleteUploadReply, error) {
+	f.lastUserID = req.UserId
+	return &filepb.CompleteUploadReply{Size: 1234}, nil
+}
+
+func (f *fakeFileClient) ListFiles(ctx context.Context, req *filepb.ListFilesRequest, opts ...grpc.CallOption) (*filepb.ListFilesReply, error) {
+	f.lastUserID = req.UserId
+	reply := &filepb.ListFilesReply{}
+	for _, file := range f.files {
+		if file.Owner == req.UserId {
+			reply.Files = append(reply.Files, file)
+		}
+	}
+	return reply, nil
+}
+
+func (f *fakeFileClient) Download(ctx context.Context, req *filepb.DownloadRequest, opts ...grpc.CallOption) (*filepb.DownloadReply, error) {
+	f.lastUserID = req.UserId
+	return &filepb.DownloadReply{DownloadUrl: "https://oss.example/download/" + req.FileId}, nil
+}
+
+func (f *fakeFileClient) DeleteFile(ctx context.Context, req *filepb.DeleteFileRequest, opts ...grpc.CallOption) (*filepb.DeleteFileReply, error) {
+	f.lastUserID = req.UserId
+	delete(f.files, req.FileId)
+	return &filepb.DeleteFileReply{}, nil
+}
+
+// fakeTaskClient：假的 03 服务。用 map 存任务，并记下收到的请求。
+type fakeTaskClient struct {
+	taskpb.TaskManagerClient
+	tasks        map[string]*taskpb.Task
+	created      *taskpb.CreateTaskRequest
+	listedUser   string
+	deletedInput string
+}
+
+func newFakeTaskClient() *fakeTaskClient {
+	return &fakeTaskClient{tasks: map[string]*taskpb.Task{}}
+}
+
+func (f *fakeTaskClient) CreateTask(ctx context.Context, req *taskpb.CreateTaskRequest, opts ...grpc.CallOption) (*taskpb.CreateTaskResponse, error) {
+	f.created = req
+	f.tasks["task-1"] = &taskpb.Task{TaskId: "task-1", UserId: req.UserId, InputFileId: req.InputFileId, Type: req.Type}
+	return &taskpb.CreateTaskResponse{TaskId: "task-1"}, nil
+}
+
+func (f *fakeTaskClient) ListTasks(ctx context.Context, req *taskpb.ListTasksRequest, opts ...grpc.CallOption) (*taskpb.ListTasksResponse, error) {
+	f.listedUser = req.UserId
+	reply := &taskpb.ListTasksResponse{}
+	for _, task := range f.tasks {
+		if task.UserId == req.UserId {
+			reply.Tasks = append(reply.Tasks, task)
+		}
+	}
+	return reply, nil
+}
+
+func (f *fakeTaskClient) GetTask(ctx context.Context, req *taskpb.GetTaskRequest, opts ...grpc.CallOption) (*taskpb.GetTaskResponse, error) {
+	return &taskpb.GetTaskResponse{Task: f.tasks[req.TaskId]}, nil
+}
+
+func (f *fakeTaskClient) DeleteTasksByInput(ctx context.Context, req *taskpb.DeleteTasksByInputRequest, opts ...grpc.CallOption) (*taskpb.DeleteTasksByInputResponse, error) {
+	f.deletedInput = req.InputFileId
+	return &taskpb.DeleteTasksByInputResponse{}, nil
+}
+
+// newRouter 照着 cmd/main.go 接上所有路由
+func newRouter(store meta.Store, files filepb.FileManagerClient, tasks taskpb.TaskManagerClient) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	api := r.Group("/api/v1")
@@ -119,7 +375,25 @@ func newRouter(store meta.Store) *gin.Engine {
 	authorized := api.Group("/")
 	authorized.Use(Auth(testSecret))
 	authorized.GET("/whoami", Whoami())
+	authorized.POST("/upload", Upload(files))
+	authorized.POST("/files/:fileid/complete", CompleteUpload(files))
+	authorized.DELETE("/files/:fileid", DeleteFile(files, tasks))
+	authorized.GET("/download/:fileid", Download(files))
+	authorized.GET("/listfiles", ListFiles(files))
+	authorized.POST("/tasks", CreateTask(tasks))
+	authorized.GET("/tasks", ListTasks(tasks))
+	authorized.GET("/tasks/:taskid", GetTask(tasks))
 	return r
+}
+
+// signup 注册 a@b.com，返回 token 和这个用户的 id
+func signup(t *testing.T, r *gin.Engine, store *fakeStore) (string, string) {
+	t.Helper()
+	rec := do(r, "POST", "/api/v1/signup", form("email", "a@b.com", "password", "secret123"), "")
+	if rec.Code != 200 {
+		t.Fatalf("注册: 状态码 %d, 返回 %s", rec.Code, rec.Body)
+	}
+	return readToken(t, rec), store.users["a@b.com"].ID.String()
 }
 
 // form 把 "k1", "v1", "k2", "v2" 拼成表单内容
@@ -131,7 +405,7 @@ func form(kv ...string) *strings.Reader {
 	return strings.NewReader(v.Encode())
 }
 
-// do 发一个请求，返回录下来的响应。token 不为空时带上 Authorization 头
+// do 发一个表单请求，返回录下来的响应。token 不为空时带上 Authorization 头
 func do(r *gin.Engine, method, path string, body *strings.Reader, token string) *httptest.ResponseRecorder {
 	var req *http.Request
 	if body == nil {
@@ -148,14 +422,30 @@ func do(r *gin.Engine, method, path string, body *strings.Reader, token string) 
 	return rec
 }
 
+// doJSON 发一个 JSON 请求，带上 token
+func doJSON(r *gin.Engine, method, path, body, token string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	return rec
+}
+
+// decode 把返回的 JSON 解到 v 里
+func decode(t *testing.T, rec *httptest.ResponseRecorder, v any) {
+	t.Helper()
+	if err := json.Unmarshal(rec.Body.Bytes(), v); err != nil {
+		t.Fatalf("返回的不是 JSON: %v, 内容 %s", err, rec.Body)
+	}
+}
+
 // readToken 从返回的 JSON 里取出 token
 func readToken(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 	var resp struct {
 		Token string `json:"token"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("返回的不是 JSON: %v, 内容 %s", err, rec.Body)
-	}
+	decode(t, rec, &resp)
 	return resp.Token
 }

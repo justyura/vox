@@ -1,0 +1,173 @@
+package service
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/justyura/vox/02_fileService/internal/model"
+)
+
+// Feature: 文件 — 记录文件、发预签名地址，用户只能动自己的文件
+
+// Scenario: 申请上传 talk.mp3 → 前端传到 OSS → 完成 → 列表里有它 → 拿到下载链接 → 删除
+func TestFileServer(t *testing.T) {
+	// Given: 用户 u1；数据库和 OSS 是假的，都是空的
+	store := newFakeStore()
+	oss := newFakeOSS()
+	fs := NewFileServer(oss, store)
+	ctx := context.Background()
+	u1 := uuid.New()
+
+	// When: u1 申请上传 talk.mp3
+	// Then: 有 fileID 和上传链接；数据库多了一条 u1 的记录，状态 pending
+	idStr, link, err := fs.Upload(ctx, u1, "talk.mp3")
+	if err != nil {
+		t.Fatalf("Upload 出错: %v", err)
+	}
+	if link == "" {
+		t.Errorf("Upload: 上传链接是空的")
+	}
+	fileID, err := uuid.Parse(idStr)
+	if err != nil {
+		t.Fatalf("Upload: fileID %q 不是 uuid", idStr)
+	}
+	rec := store.files[fileID]
+	if rec.Owner != u1 || rec.FileName != "talk.mp3" || rec.Status != "pending" {
+		t.Errorf("Upload: 记录是 %+v, 想要 u1 的 talk.mp3，状态 pending", rec)
+	}
+
+	// Given: 前端已经把 1234 字节直接传到了 OSS（不经过 02，这里直接放进假 OSS）
+	oss.objects[idStr] = 1234
+
+	// When: u1 告诉服务器传完了
+	// Then: 返回 1234；记录变成 ready、大小 1234
+	size, err := fs.CompleteUpload(ctx, u1, fileID)
+	if err != nil {
+		t.Fatalf("CompleteUpload 出错: %v", err)
+	}
+	if size != 1234 {
+		t.Errorf("CompleteUpload: 得到 %d, 想要 1234", size)
+	}
+	rec = store.files[fileID]
+	if rec.Status != "ready" || rec.Size != 1234 {
+		t.Errorf("CompleteUpload: 记录是 %+v, 想要 ready、1234", rec)
+	}
+
+	// When: u1 看文件列表
+	// Then: 只有这一个文件
+	list, err := fs.Listfiles(ctx, u1)
+	if err != nil {
+		t.Fatalf("Listfiles 出错: %v", err)
+	}
+	if len(list) != 1 || list[0].FileID != fileID {
+		t.Errorf("Listfiles: 得到 %+v, 想要只有 %s", list, fileID)
+	}
+
+	// When: u1 下载
+	// Then: 有下载链接
+	dl, err := fs.Download(ctx, u1, fileID)
+	if err != nil {
+		t.Fatalf("Download 出错: %v", err)
+	}
+	if dl == "" {
+		t.Errorf("Download: 下载链接是空的")
+	}
+
+	// When: u1 删除
+	// Then: OSS 里的对象和数据库记录都没了
+	if err := fs.Delete(ctx, u1, fileID); err != nil {
+		t.Fatalf("Delete 出错: %v", err)
+	}
+	if _, ok := oss.objects[idStr]; ok {
+		t.Errorf("Delete: OSS 里还有这个对象")
+	}
+	if _, ok := store.files[fileID]; ok {
+		t.Errorf("Delete: 数据库里还有这条记录")
+	}
+}
+
+// 工具函数
+
+// fakeStore：用 map 代替 postgres
+type fakeStore struct {
+	files map[uuid.UUID]model.File
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{files: map[uuid.UUID]model.File{}}
+}
+
+// 和 postgres 版本一样：新记录的状态是 pending
+func (s *fakeStore) Create(ctx context.Context, f *model.File) error {
+	f.Status = "pending"
+	s.files[f.FileID] = *f
+	return nil
+}
+
+func (s *fakeStore) List(ctx context.Context, owner uuid.UUID) ([]model.File, error) {
+	var out []model.File
+	for _, f := range s.files {
+		if f.Owner == owner {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// 和 postgres 版本一样：状态改成 ready，记下大小
+func (s *fakeStore) MarkReady(ctx context.Context, fileID string, size int64) error {
+	id, err := uuid.Parse(fileID)
+	if err != nil {
+		return err
+	}
+	f := s.files[id]
+	f.Status = "ready"
+	f.Size = size
+	s.files[id] = f
+	return nil
+}
+
+func (s *fakeStore) Get(ctx context.Context, fileID uuid.UUID) (model.File, error) {
+	f, ok := s.files[fileID]
+	if !ok {
+		return model.File{}, model.ErrNotFound
+	}
+	return f, nil
+}
+
+func (s *fakeStore) Delete(ctx context.Context, fileID uuid.UUID) error {
+	delete(s.files, fileID)
+	return nil
+}
+
+// fakeOSS：用 map 代替对象存储，key 是 fileID，value 是大小
+type fakeOSS struct {
+	objects map[string]int64
+}
+
+func newFakeOSS() *fakeOSS {
+	return &fakeOSS{objects: map[string]int64{}}
+}
+
+func (o *fakeOSS) Upload(ctx context.Context, fileID string) (string, error) {
+	return "https://oss.example/upload/" + fileID, nil
+}
+
+func (o *fakeOSS) Download(ctx context.Context, fileID string) (string, error) {
+	return "https://oss.example/download/" + fileID, nil
+}
+
+// 对象不存在时返回 ErrNotFound，和真实实现一样
+func (o *fakeOSS) Stat(ctx context.Context, fileID string) (int64, error) {
+	size, ok := o.objects[fileID]
+	if !ok {
+		return 0, model.ErrNotFound
+	}
+	return size, nil
+}
+
+func (o *fakeOSS) Delete(ctx context.Context, fileID string) error {
+	delete(o.objects, fileID)
+	return nil
+}

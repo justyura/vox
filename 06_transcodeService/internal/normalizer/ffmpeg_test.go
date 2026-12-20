@@ -8,19 +8,21 @@ import (
 	"testing"
 )
 
-// 给它一个 mp3（44.1k、立体声）→ 得到 16k 单声道的 wav
-func TestNormalize_Mp3ToWhisperWav(t *testing.T) {
-	// ---- 准备：给它一个 mp3 ----
+// Feature: 转码 — 把任意音视频转成 whisper 能读的格式（16k、单声道、16 位 wav）
+
+// Scenario: mp3 转成 16k 单声道 wav
+func TestNormalize(t *testing.T) {
+	// Given: 一个 44.1k 立体声的 mp3
 	src := makeMedia(t, "song.mp3",
 		"-f", "lavfi", "-i", "sine=duration=2", "-ar", "44100", "-ac", "2")
 
-	// ---- 执行 ----
+	// When: 转换它
 	dst, err := New().Normalize(context.Background(), src)
 	if err != nil {
 		t.Fatalf("出错了: %v", err)
 	}
 
-	// ---- 检查：得到 16k 单声道 wav ----
+	// Then: 得到 16k 单声道 wav
 	got := probe(t, dst)
 	want := "pcm_s16le,16000,1"
 	if got != want {
