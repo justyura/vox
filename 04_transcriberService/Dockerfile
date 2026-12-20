@@ -1,19 +1,14 @@
-FROM golang:1.25 AS build
-
-RUN apt-get update && apt-get install -y cmake
-RUN git clone https://github.com/ggml-org/whisper.cpp.git /whisper \
- && cd /whisper && git checkout 30c5194c9691 \
- && cd bindings/go && make whisper
-
+FROM golang:1.27 AS build
 WORKDIR /src
+
+RUN apt-get update && apt-get install -y curl \
+ && rm -rf /var/lib/apt/lists/*
+
 COPY go.mod go.sum ./
 RUN go mod download
+
 COPY . .
-
-ENV C_INCLUDE_PATH=/whisper/include:/whisper/ggml/include
-ENV LIBRARY_PATH=/whisper/build_go/src:/whisper/build_go/ggml/src
-
-RUN CGO_ENABLED=1 GOOS=linux go build -o /out/transcriber ./04_transcriberService/cmd
+RUN CGO_ENABLED=0 GOOS=linux go build -o /out/transcriber ./04_transcriberService/cmd
 
 RUN mkdir -p /model \
  && curl -L -o /model/ggml-tiny.bin \

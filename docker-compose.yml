@@ -61,6 +61,9 @@ services:
 
   api:
     image: vox-api:dev
+    build:
+      context: .
+      dockerfile: 01_apiService/Dockerfile
     restart: unless-stopped
     ports:
       - "8081:8081"
@@ -81,6 +84,9 @@ services:
 
   file:
     image: vox-file:dev
+    build:
+      context: .
+      dockerfile: 02_fileService/Dockerfile
     restart: unless-stopped
     ports:
       - "50051:50051"
@@ -100,6 +106,9 @@ services:
 
   task:
     image: vox-task:dev
+    build:
+      context: .
+      dockerfile: 03_taskService/Dockerfile
     restart: unless-stopped
     ports:
       - "50052:50052"
@@ -107,17 +116,36 @@ services:
       DATABASE_URL: postgres://vox:vox@taskdb:5432/vox?sslmode=disable
       FILE_SERVICE_ADDR: file:50051
       RABBITMQ_ADDR: amqp://vox:vox@rabbitmq:5672
-      SHORT_AUDIO_SECONDS: ${SHORT_AUDIO_SECONDS:-600}
+      SHORT_AUDIO_SECONDS: ${SHORT_AUDIO_SECONDS:-0}
 
   worker:
     image: vox-worker:dev
+    build:
+      context: .
+      dockerfile: 04_transcriberService/Dockerfile
     restart: unless-stopped
     environment:
       TASK_SERVER_ADDR: task:50052
       RABBITMQ_ADDR: amqp://vox:vox@rabbitmq:5672
 
+  cloud:
+    image: vox-cloud:dev
+    build:
+      context: .
+      dockerfile: 04_transcriberService/Dockerfile.cloud
+    restart: unless-stopped
+    profiles: ["cloud"]
+    environment:
+      TASK_SERVER_ADDR: task:50052
+      RABBITMQ_ADDR: amqp://vox:vox@rabbitmq:5672
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      QUEUE: transcribe-short
+
   transcoder:
     image: vox-transcode:dev
+    build:
+      context: .
+      dockerfile: 06_transcodeService/Dockerfile
     restart: unless-stopped
     environment:
       TASK_SERVER_ADDR: task:50052
@@ -125,16 +153,13 @@ services:
 
   vocab:
     image: vox-vocab:dev
+    build:
+      context: .
+      dockerfile: 05_vocabularyService/Dockerfile
     restart: unless-stopped
-    environment:
-      DICT_PATH: /data/ecdit.csv
-    volumes:
-      - ./data/ecdict.csv:/data/ecdit.csv:ro
 
 volumes:
   userdata:
   filedata:
   taskdata:
   rabbitmq:
-
-
