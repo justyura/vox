@@ -151,6 +151,39 @@ func TestCompleteUpload_NotUploaded(t *testing.T) {
 	}
 }
 
+// Scenario: 删除时 OSS 出错，数据库记录要保留，等 OSS 恢复后可以再删一次
+func TestDelete_OSSError(t *testing.T) {
+	// Given: u1 有一个已经传好的文件，但 OSS 现在删不了东西
+	store := newFakeStore()
+	oss := newFakeOSS()
+	fs := NewFileServer(oss, store)
+	ctx := context.Background()
+	u1 := uuid.New()
+	fileID := uuid.New()
+	store.files[fileID] = model.File{FileID: fileID, Owner: u1, FileName: "talk.mp3", Status: "ready"}
+	oss.objects[fileID.String()] = 1234
+	oss.deleteErr = errors.New("oss down")
+
+	// When: u1 删除文件
+	// Then: 报错；数据库记录还在
+	if err := fs.Delete(ctx, u1, fileID); !errors.Is(err, oss.deleteErr) {
+		t.Errorf("Delete: 得到错误 %v, 想要 oss down", err)
+	}
+	if _, ok := store.files[fileID]; !ok {
+		t.Fatalf("Delete: OSS 没删掉，数据库记录却没了")
+	}
+
+	// When: OSS 恢复了，u1 再删一次
+	// Then: 成功；对象和记录都没了
+	oss.deleteErr = nil
+	if err := fs.Delete(ctx, u1, fileID); err != nil {
+		t.Fatalf("再删一次出错: %v", err)
+	}
+	if len(oss.objects) != 0 || len(store.files) != 0 {
+		t.Errorf("再删一次: 还剩 %d 个对象、%d 条记录, 想要都是 0", len(oss.objects), len(store.files))
+	}
+}
+
 // 工具函数
 
 // fakeStore：用 map 代替 postgres
@@ -205,9 +238,10 @@ func (s *fakeStore) Delete(ctx context.Context, fileID uuid.UUID) error {
 	return nil
 }
 
-// fakeOSS：用 map 代替对象存储，key 是 fileID，value 是大小
+// fakeOSS：用 map 代替对象存储，key 是 fileID，value 是大小。deleteErr 不为空时，删除会失败
 type fakeOSS struct {
-	objects map[string]int64
+	objects   map[string]int64
+	deleteErr error
 }
 
 func newFakeOSS() *fakeOSS {
@@ -232,6 +266,9 @@ func (o *fakeOSS) Stat(ctx context.Context, fileID string) (int64, error) {
 }
 
 func (o *fakeOSS) Delete(ctx context.Context, fileID string) error {
+	if o.deleteErr != nil {
+		return o.deleteErr
+	}
 	delete(o.objects, fileID)
 	return nil
 }
