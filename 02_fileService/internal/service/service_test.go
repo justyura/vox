@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -84,6 +85,43 @@ func TestFileServer(t *testing.T) {
 	}
 	if _, ok := store.files[fileID]; ok {
 		t.Errorf("Delete: 数据库里还有这条记录")
+	}
+}
+
+// Scenario: u2 想下载、删除 u1 的文件，都得到"不存在"，文件不受影响
+func TestOtherUser(t *testing.T) {
+	// Given: u1 有一个已经传好的文件
+	store := newFakeStore()
+	oss := newFakeOSS()
+	fs := NewFileServer(oss, store)
+	ctx := context.Background()
+	u1 := uuid.New()
+	u2 := uuid.New()
+	fileID := uuid.New()
+	store.files[fileID] = model.File{FileID: fileID, Owner: u1, FileName: "talk.mp3", Status: "ready"}
+	oss.objects[fileID.String()] = 1234
+
+	// When: u2 下载 u1 的文件
+	// Then: 不存在，也没有下载链接
+	link, err := fs.Download(ctx, u2, fileID)
+	if !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("Download: 得到错误 %v, 想要 ErrNotFound", err)
+	}
+	if link != "" {
+		t.Errorf("Download: 给了 u2 下载链接 %s", link)
+	}
+
+	// When: u2 删除 u1 的文件
+	// Then: 不存在；OSS 里的对象和数据库记录都还在
+	err = fs.Delete(ctx, u2, fileID)
+	if !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("Delete: 得到错误 %v, 想要 ErrNotFound", err)
+	}
+	if _, ok := oss.objects[fileID.String()]; !ok {
+		t.Errorf("Delete: u2 删掉了 u1 在 OSS 里的对象")
+	}
+	if _, ok := store.files[fileID]; !ok {
+		t.Errorf("Delete: u2 删掉了 u1 的数据库记录")
 	}
 }
 
