@@ -125,6 +125,32 @@ func TestOtherUser(t *testing.T) {
 	}
 }
 
+// Scenario: 前端说传完了，但 OSS 里没有这个文件，返回"没传完"，状态还是 pending
+func TestCompleteUpload_NotUploaded(t *testing.T) {
+	// Given: u1 申请了上传，但文件没有真的传到 OSS
+	store := newFakeStore()
+	oss := newFakeOSS()
+	fs := NewFileServer(oss, store)
+	ctx := context.Background()
+	u1 := uuid.New()
+	idStr, _, err := fs.Upload(ctx, u1, "talk.mp3")
+	if err != nil {
+		t.Fatalf("Upload 出错: %v", err)
+	}
+	fileID := uuid.MustParse(idStr)
+
+	// When: u1 告诉服务器传完了
+	_, err = fs.CompleteUpload(ctx, u1, fileID)
+
+	// Then: 没传完；记录的状态还是 pending
+	if !errors.Is(err, ErrUploadIncomplete) {
+		t.Errorf("CompleteUpload: 得到错误 %v, 想要 ErrUploadIncomplete", err)
+	}
+	if got := store.files[fileID].Status; got != "pending" {
+		t.Errorf("CompleteUpload: 状态是 %s, 想要 pending", got)
+	}
+}
+
 // 工具函数
 
 // fakeStore：用 map 代替 postgres
