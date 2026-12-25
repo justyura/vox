@@ -11,11 +11,15 @@ import (
 )
 
 type MinioClient struct {
-	api *minio.Client
-	ttl time.Duration
+	api    *minio.Client
+	bucket string
+	ttl    time.Duration
 }
 
-func NewMinioClient(endpoint, accessKey, secretAccessKey string, ttl time.Duration, secure bool) (*MinioClient, error) {
+func NewMinioClient(endpoint, accessKey, secretAccessKey, bucket string, ttl time.Duration, secure bool) (*MinioClient, error) {
+	if bucket == "" {
+		return nil, fmt.Errorf("minio: bucket is required")
+	}
 	api, err := minio.New(endpoint, &minio.Options{
 		Creds:  credentials.NewStaticV4(accessKey, secretAccessKey, ""),
 		Secure: secure,
@@ -24,13 +28,14 @@ func NewMinioClient(endpoint, accessKey, secretAccessKey string, ttl time.Durati
 		return nil, fmt.Errorf("create minio client: %w", err)
 	}
 	return &MinioClient{
-		api: api,
-		ttl: ttl,
+		api:    api,
+		bucket: bucket,
+		ttl:    ttl,
 	}, nil
 }
 
 func (mc *MinioClient) Download(ctx context.Context, fileid string) (string, error) {
-	if url, err := mc.api.PresignedGetObject(ctx, "vox", fileid, mc.ttl, nil); err != nil {
+	if url, err := mc.api.PresignedGetObject(ctx, mc.bucket, fileid, mc.ttl, nil); err != nil {
 		return "", err
 	} else {
 		return url.String(), nil
@@ -38,7 +43,7 @@ func (mc *MinioClient) Download(ctx context.Context, fileid string) (string, err
 }
 
 func (mc *MinioClient) Upload(ctx context.Context, fileID string) (string, error) {
-	if link, err := mc.api.PresignedPutObject(ctx, "vox", fileID, mc.ttl); err != nil {
+	if link, err := mc.api.PresignedPutObject(ctx, mc.bucket, fileID, mc.ttl); err != nil {
 		return "", err
 	} else {
 		return link.String(), nil
@@ -46,7 +51,7 @@ func (mc *MinioClient) Upload(ctx context.Context, fileID string) (string, error
 }
 
 func (mc *MinioClient) Stat(ctx context.Context, fileID string) (int64, error) {
-	info, err := mc.api.StatObject(ctx, "vox", fileID, minio.StatObjectOptions{})
+	info, err := mc.api.StatObject(ctx, mc.bucket, fileID, minio.StatObjectOptions{})
 	if err != nil {
 		if minio.ToErrorResponse(err).Code == minio.NoSuchKey {
 			return 0, model.ErrNotFound
@@ -57,5 +62,5 @@ func (mc *MinioClient) Stat(ctx context.Context, fileID string) (int64, error) {
 }
 
 func (mc *MinioClient) Delete(ctx context.Context, fileID string) error {
-	return mc.api.RemoveObject(ctx, "vox", fileID, minio.RemoveObjectOptions{})
+	return mc.api.RemoveObject(ctx, mc.bucket, fileID, minio.RemoveObjectOptions{})
 }

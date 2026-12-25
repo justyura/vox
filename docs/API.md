@@ -489,8 +489,9 @@ curl -X POST http://localhost:8080/vocab/v1/extract \
 | api | `USER_DATABASE_URL` | 用户数据库 |
 | api | `FILE_SERVICE_ADDR` / `TASK_SERVICE_ADDR` | 下游 gRPC 地址 |
 | file | `DATABASE_URL` | 文件元数据库 |
-| file | `BLOB_BACKEND` | `minio`（默认）或 `aliyun` |
-| file | `MINIO_ENDPOINT` / `MINIO_ACCESSKEY` / `MINIO_SECRETACCESSKEY` / `MINIO_SECURE` / `MINIO_BUCKET` | MinIO 配置（bucket 代码中固定为 `vox`） |
+| file | `BLOB_BACKEND` | `minio`（默认）、`r2` 或 `aliyun` |
+| file | `MINIO_ENDPOINT` / `MINIO_ACCESSKEY` / `MINIO_SECRETACCESSKEY` / `MINIO_SECURE` / `MINIO_BUCKET` | MinIO 配置（`MINIO_BUCKET` 默认 `vox`） |
+| file | `R2_ENDPOINT` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET` | Cloudflare R2 配置（endpoint 不带 `https://`） |
 | file | `ALIYUN_REGION` / `ALIYUN_ENDPOINT` / `ALIYUN_ACCESS_KEY_ID` / `ALIYUN_ACCESS_KEY_SECRET` / `ALIYUN_BUCKET` | 阿里云 OSS 配置 |
 | file | `PRESIGN_TTL` | 预签名有效期（如 `24h`） |
 | task | `DATABASE_URL` | 任务数据库 |

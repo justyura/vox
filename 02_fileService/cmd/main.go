@@ -80,11 +80,24 @@ func newBlobStore(ttl time.Duration) (blob.OSS, error) {
 			os.Getenv("ALIYUN_BUCKET"),
 			ttl,
 		)
+	case "r2":
+		return blob.NewR2Client(
+			os.Getenv("R2_ENDPOINT"),
+			os.Getenv("R2_ACCESS_KEY_ID"),
+			os.Getenv("R2_SECRET_ACCESS_KEY"),
+			os.Getenv("R2_BUCKET"),
+			ttl,
+		)
 	case "minio", "":
+		bucket := os.Getenv("MINIO_BUCKET")
+		if bucket == "" {
+			bucket = "vox"
+		}
 		return blob.NewMinioClient(
 			os.Getenv("MINIO_ENDPOINT"),
 			os.Getenv("MINIO_ACCESSKEY"),
 			os.Getenv("MINIO_SECRETACCESSKEY"),
+			bucket,
 			ttl,
 			os.Getenv("MINIO_SECURE") == "true",
 		)
