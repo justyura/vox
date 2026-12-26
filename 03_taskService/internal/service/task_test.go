@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -106,6 +107,46 @@ func TestReportStage_LateProcessing(t *testing.T) {
 	}
 }
 
+// Scenario: 建任务时 RabbitMQ 挂了，任务发不出去，状态变成 failed
+func TestCreateTask_QueueDown(t *testing.T) {
+	// Given: 队列挂了
+	store := newFakeStore()
+	queue := &fakeQueue{err: errors.New("rabbitmq down")}
+	ts := NewTaskServer(store, newFakeFiles(), queue, 300)
+
+	// When: 建一个转写任务
+	taskID, err := ts.CreateTask(context.Background(), uuid.New(), uuid.New(), "transcribe", "en")
+
+	// Then: 返回队列的错误，状态是 failed
+	if !errors.Is(err, queue.err) {
+		t.Errorf("CreateTask: 得到错误 %v, 想要 %v", err, queue.err)
+	}
+	if got := store.tasks[taskID].Status; got != model.StatusFailed {
+		t.Errorf("状态是 %s, 想要 failed", got)
+	}
+}
+
+// Scenario: 转码完成后 RabbitMQ 挂了，转写任务发不出去，状态变成 failed
+func TestReportStage_QueueDown(t *testing.T) {
+	// Given: 任务正在转码，这时队列挂了
+	store := newFakeStore()
+	queue := &fakeQueue{err: errors.New("rabbitmq down")}
+	ts := NewTaskServer(store, newFakeFiles(), queue, 300)
+	taskID := uuid.New()
+	store.tasks[taskID] = model.Task{TaskID: taskID, Stage: "transcode", Status: model.StatusProcessing}
+
+	// When: 转码完成，要派发转写
+	err := ts.ReportStage(context.Background(), taskID, model.StatusCompleted)
+
+	// Then: 返回队列的错误，状态是 failed
+	if !errors.Is(err, queue.err) {
+		t.Errorf("ReportStage: 得到错误 %v, 想要 %v", err, queue.err)
+	}
+	if got := store.tasks[taskID].Status; got != model.StatusFailed {
+		t.Errorf("状态是 %s, 想要 failed", got)
+	}
+}
+
 // 工具函数
 
 // fakeStore：用 map 代替 postgres
@@ -194,12 +235,16 @@ func (f *fakeFiles) Delete(ctx context.Context, userID, fileID uuid.UUID) error 
 	return nil
 }
 
-// fakeQueue：假的 RabbitMQ，按顺序记下每次派发到哪个队列
+// fakeQueue：假的 RabbitMQ，按顺序记下每次派发到哪个队列。err 不为空时派发失败
 type fakeQueue struct {
 	sentTo []string
+	err    error
 }
 
 func (q *fakeQueue) Distribute(ctx context.Context, jobID uuid.UUID, inputURL, outputURL string, taskType string, language string) error {
+	if q.err != nil {
+		return q.err
+	}
 	q.sentTo = append(q.sentTo, taskType)
 	return nil
 }
