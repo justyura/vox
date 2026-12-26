@@ -147,6 +147,64 @@ func TestReportStage_QueueDown(t *testing.T) {
 	}
 }
 
+// Scenario: 文件的任务还在跑，不让删，什么都不能少
+func TestDeleteByInput_TaskRunning(t *testing.T) {
+	// Given: 同一个文件有两个任务，一个完成了，一个还在跑
+	store := newFakeStore()
+	files := newFakeFiles()
+	ts := NewTaskServer(store, files, &fakeQueue{}, 300)
+	user := uuid.New()
+	input := uuid.New()
+	done := uuid.New()
+	running := uuid.New()
+	store.tasks[done] = model.Task{TaskID: done, UserID: user, InputFileID: input, OutputFileID: uuid.New(), Status: model.StatusCompleted}
+	store.tasks[running] = model.Task{TaskID: running, UserID: user, InputFileID: input, OutputFileID: uuid.New(), Status: model.StatusProcessing}
+
+	// When: 用户删除这个文件的任务
+	err := ts.DeleteByInput(context.Background(), user, input)
+
+	// Then: 告诉用户任务还在跑；结果文件和任务记录都还在
+	if !errors.Is(err, ErrTaskActive) {
+		t.Errorf("DeleteByInput: 得到错误 %v, 想要 ErrTaskActive", err)
+	}
+	if len(files.deleted) != 0 {
+		t.Errorf("删掉了文件 %v, 想要一个都不删", files.deleted)
+	}
+	if len(store.tasks) != 2 {
+		t.Errorf("还剩 %d 个任务, 想要 2 个", len(store.tasks))
+	}
+}
+
+// Scenario: 任务已经完成，删除时转码文件、转写结果、任务记录一起删掉
+func TestDeleteByInput_TaskDone(t *testing.T) {
+	// Given: 一个完成的转写任务，它产生了两个文件：转码文件和转写结果
+	store := newFakeStore()
+	files := newFakeFiles()
+	ts := NewTaskServer(store, files, &fakeQueue{}, 300)
+	user := uuid.New()
+	input := uuid.New()
+	taskID := uuid.New()
+	result := uuid.New()
+	transcoded := uuid.New()
+	store.tasks[taskID] = model.Task{
+		TaskID: taskID, UserID: user, InputFileID: input, OutputFileID: result,
+		TranscodedFileID: uuid.NullUUID{UUID: transcoded, Valid: true}, Status: model.StatusCompleted,
+	}
+
+	// When: 用户删除这个文件的任务
+	if err := ts.DeleteByInput(context.Background(), user, input); err != nil {
+		t.Fatalf("DeleteByInput 出错: %v", err)
+	}
+
+	// Then: 两个文件都删了，任务记录也没了
+	if !sameList(files.deleted, []string{result.String(), transcoded.String()}) {
+		t.Errorf("删掉的文件 %v, 想要 [%s %s]", files.deleted, result, transcoded)
+	}
+	if len(store.tasks) != 0 {
+		t.Errorf("还剩 %d 个任务, 想要 0 个", len(store.tasks))
+	}
+}
+
 // 工具函数
 
 // fakeStore：用 map 代替 postgres
@@ -214,9 +272,10 @@ func (s *fakeStore) DeleteByInput(ctx context.Context, userID, inputFileID uuid.
 	return nil
 }
 
-// fakeFiles：假的 02 服务。completeSize 是"完成上传"时返回的文件大小
+// fakeFiles：假的 02 服务。completeSize 是"完成上传"时返回的文件大小，deleted 记下删了哪些文件
 type fakeFiles struct {
 	completeSize int64
+	deleted      []string
 }
 
 func newFakeFiles() *fakeFiles {
@@ -232,6 +291,7 @@ func (f *fakeFiles) Complete(ctx context.Context, userID, fileID uuid.UUID) (int
 }
 
 func (f *fakeFiles) Delete(ctx context.Context, userID, fileID uuid.UUID) error {
+	f.deleted = append(f.deleted, fileID.String())
 	return nil
 }
 
