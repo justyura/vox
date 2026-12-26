@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -95,6 +96,36 @@ func TestEmailIgnoresCase(t *testing.T) {
 	rec = do(r, "POST", "/api/v1/signup", form("email", "a@b.com", "password", "other"), "")
 	if rec.Code != 409 {
 		t.Errorf("小写再注册: 状态码 %d, 想要 409, 返回 %s", rec.Code, rec.Body)
+	}
+}
+
+// Scenario: 登录时数据库出错，返回 500，不能说成密码错误
+func TestLogin_DatabaseDown(t *testing.T) {
+	// Given: 数据库挂了
+	store := newFakeStore()
+	store.getErr = errors.New("database down")
+	r := newRouter(store, newFakeFileClient(), newFakeTaskClient())
+
+	// When: 用户登录
+	rec := do(r, "POST", "/api/v1/login", form("email", "a@b.com", "password", "secret123"), "")
+
+	// Then: 500
+	if rec.Code != 500 {
+		t.Errorf("登录: 状态码 %d, 想要 500, 返回 %s", rec.Code, rec.Body)
+	}
+}
+
+// Scenario: 用没注册过的邮箱登录，返回 401
+func TestLogin_UnknownEmail(t *testing.T) {
+	// Given: 一个空的系统
+	r := newRouter(newFakeStore(), newFakeFileClient(), newFakeTaskClient())
+
+	// When: 用没注册过的邮箱登录
+	rec := do(r, "POST", "/api/v1/login", form("email", "nobody@b.com", "password", "secret123"), "")
+
+	// Then: 401
+	if rec.Code != 401 {
+		t.Errorf("登录: 状态码 %d, 想要 401, 返回 %s", rec.Code, rec.Body)
 	}
 }
 
@@ -267,9 +298,10 @@ func TestTasks(t *testing.T) {
 
 // 工具函数
 
-// fakeStore：用 map 代替 postgres，key 是邮箱
+// fakeStore：用 map 代替 postgres，key 是邮箱。getErr 不为空时，查用户会出错
 type fakeStore struct {
-	users map[string]*model.User
+	users  map[string]*model.User
+	getErr error
 }
 
 func newFakeStore() *fakeStore {
@@ -286,6 +318,9 @@ func (s *fakeStore) CreateUser(ctx context.Context, u *model.User) error {
 
 // 和 postgres 版本一样：找不到时返回 nil, nil
 func (s *fakeStore) GetUserByEmail(ctx context.Context, email string) (*model.User, error) {
+	if s.getErr != nil {
+		return nil, s.getErr
+	}
 	return s.users[email], nil
 }
 

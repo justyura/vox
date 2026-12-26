@@ -64,12 +64,12 @@ func Login(store meta.Store, jwtsecret string) gin.HandlerFunc {
 			return
 		}
 		user, err := store.GetUserByEmail(c.Request.Context(), email)
-		if user == nil {
-			c.JSON(401, gin.H{"error": "invalid credentials"})
-			return
-		}
 		if err != nil {
 			c.JSON(500, gin.H{"error": "internal error"})
+			return
+		}
+		if user == nil {
+			c.JSON(401, gin.H{"error": "invalid credentials"})
 			return
 		}
 
