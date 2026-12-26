@@ -125,6 +125,31 @@ func TestOtherUser(t *testing.T) {
 	}
 }
 
+// Scenario: u2 不能把 u1 的文件标记成上传完成
+func TestCompleteUpload_OtherUser(t *testing.T) {
+	// Given: u1 的文件已经传到 OSS，但还没有确认，状态是 pending
+	store := newFakeStore()
+	oss := newFakeOSS()
+	fs := NewFileServer(oss, store)
+	ctx := context.Background()
+	u1 := uuid.New()
+	u2 := uuid.New()
+	fileID := uuid.New()
+	store.files[fileID] = model.File{FileID: fileID, Owner: u1, FileName: "talk.mp3", Status: "pending"}
+	oss.objects[fileID.String()] = 1234
+
+	// When: u2 告诉服务器这个文件传完了
+	_, err := fs.CompleteUpload(ctx, u2, fileID)
+
+	// Then: 不存在；状态还是 pending
+	if !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("CompleteUpload: 得到错误 %v, 想要 ErrNotFound", err)
+	}
+	if got := store.files[fileID].Status; got != "pending" {
+		t.Errorf("CompleteUpload: 状态是 %s, 想要 pending", got)
+	}
+}
+
 // Scenario: 前端说传完了，但 OSS 里没有这个文件，返回"没传完"，状态还是 pending
 func TestCompleteUpload_NotUploaded(t *testing.T) {
 	// Given: u1 申请了上传，但文件没有真的传到 OSS
