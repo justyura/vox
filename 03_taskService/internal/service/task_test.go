@@ -86,6 +86,26 @@ func TestLongAudio(t *testing.T) {
 	}
 }
 
+// Scenario: 任务已经完成，又收到一条迟到的 processing，状态还是 completed
+func TestReportStage_LateProcessing(t *testing.T) {
+	// Given: 一个已经完成的任务
+	store := newFakeStore()
+	ts := NewTaskServer(store, newFakeFiles(), &fakeQueue{}, 300)
+	taskID := uuid.New()
+	store.tasks[taskID] = model.Task{TaskID: taskID, Stage: "transcribe-short", Status: model.StatusCompleted}
+
+	// When: 队列把同一条消息又发了一次，worker 汇报 processing
+	err := ts.ReportStage(context.Background(), taskID, model.StatusProcessing)
+
+	// Then: 不报错，状态还是 completed
+	if err != nil {
+		t.Errorf("ReportStage 出错: %v", err)
+	}
+	if got := store.tasks[taskID].Status; got != model.StatusCompleted {
+		t.Errorf("状态是 %s, 想要 completed", got)
+	}
+}
+
 // 工具函数
 
 // fakeStore：用 map 代替 postgres

@@ -65,13 +65,16 @@ func (t *TaskServer) GetTask(ctx context.Context, taskid uuid.UUID) (model.Task,
 }
 
 func (t *TaskServer) ReportStage(ctx context.Context, jobID uuid.UUID, status string) error {
-	if status != model.StatusCompleted {
-		return t.st.UpdateStatus(ctx, jobID, status)
-	}
-
 	task, err := t.st.Get(ctx, jobID)
 	if err != nil {
 		return err
+	}
+	// The queue can deliver a message twice: a finished task must not change again.
+	if task.Status == model.StatusCompleted {
+		return nil
+	}
+	if status != model.StatusCompleted {
+		return t.st.UpdateStatus(ctx, jobID, status)
 	}
 
 	size, err := t.fc.Complete(ctx, task.UserID, task.OutputFileID)
