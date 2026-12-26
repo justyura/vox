@@ -58,6 +58,7 @@ func (w *Worker) process(ctx context.Context, msg TaskMessage) error {
 	if err != nil {
 		return fmt.Errorf("transcode: %w", err)
 	}
+	defer os.Remove(dst)
 
 	f, err := os.Open(dst)
 	if err != nil {

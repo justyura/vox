@@ -46,7 +46,66 @@ func TestHandle(t *testing.T) {
 	}
 }
 
+// Scenario: 处理完后，硬盘上不留临时文件
+func TestHandle_CleansTempFiles(t *testing.T) {
+	// Given: 临时文件都放在一个空文件夹里
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	srv := httptest.NewServer(&fakeStorage{})
+	defer srv.Close()
+	msg := TaskMessage{JobID: uuid.New(), InputURL: srv.URL, OutputURL: srv.URL}
+
+	// When: worker 处理一条消息
+	if err := NewWorker(&fakeNormalizer{dir: dir}, &fakeReporter{}).Handle(context.Background(), msg); err != nil {
+		t.Fatalf("Handle 出错: %v", err)
+	}
+
+	// Then: 文件夹还是空的
+	if left := listDir(t, dir); len(left) != 0 {
+		t.Errorf("留下了临时文件 %v", left)
+	}
+}
+
+// Scenario: 上传失败，上报 failed，硬盘上也不留临时文件
+func TestHandle_UploadFails(t *testing.T) {
+	// Given: 存储能下载，但上传会失败
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	srv := httptest.NewServer(&fakeStorage{uploadFails: true})
+	defer srv.Close()
+	rp := &fakeReporter{}
+	msg := TaskMessage{JobID: uuid.New(), InputURL: srv.URL, OutputURL: srv.URL}
+
+	// When: worker 处理一条消息
+	err := NewWorker(&fakeNormalizer{dir: dir}, rp).Handle(context.Background(), msg)
+
+	// Then: 返回错误，上报 failed，文件夹还是空的
+	if err == nil {
+		t.Errorf("Handle: 没有报错, 想要上传失败的错误")
+	}
+	if !sameList(rp.statuses, []string{"processing", "failed"}) {
+		t.Errorf("上报 %v, 想要 [processing failed]", rp.statuses)
+	}
+	if left := listDir(t, dir); len(left) != 0 {
+		t.Errorf("留下了临时文件 %v", left)
+	}
+}
+
 // 工具函数
+
+// listDir 列出文件夹里的文件名
+func listDir(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("读文件夹出错: %v", err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
 
 // fakeNormalizer：不跑 ffmpeg。记下收到的文件内容，输出一个内容为 "normalized wav" 的文件
 type fakeNormalizer struct {
@@ -77,14 +136,19 @@ func (f *fakeReporter) Report(ctx context.Context, jobID uuid.UUID, status strin
 	return nil
 }
 
-// fakeStorage：代替 OSS。GET 返回原文件，PUT 把收到的内容记下来
+// fakeStorage：代替 OSS。GET 返回原文件，PUT 把收到的内容记下来。uploadFails 为 true 时 PUT 返回 500
 type fakeStorage struct {
-	uploaded []byte
+	uploaded    []byte
+	uploadFails bool
 }
 
 func (s *fakeStorage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		w.Write([]byte("original audio"))
+		return
+	}
+	if s.uploadFails {
+		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 	s.uploaded, _ = io.ReadAll(r.Body)
