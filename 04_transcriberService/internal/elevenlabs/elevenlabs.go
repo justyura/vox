@@ -127,8 +127,7 @@ func toSegments(words []elevenWord) []transcript.Segment {
 		cur.EndMS = int64(w.End * 1000) // 不断往后推，停在这句的最后一个词
 
 		// 遇到句末标点，或者一句话超过 15 秒，就结束这一句
-		if strings.HasSuffix(w.Text, ".") || strings.HasSuffix(w.Text, "?") ||
-			strings.HasSuffix(w.Text, "!") || cur.EndMS-cur.StartMS >= 15000 {
+		if endsSentence(w.Text) || cur.EndMS-cur.StartMS >= 15000 {
 			cur.Text = strings.TrimSpace(text.String())
 			segments = append(segments, cur)
 			text.Reset()
@@ -141,4 +140,14 @@ func toSegments(words []elevenWord) []transcript.Segment {
 		segments = append(segments, cur)
 	}
 	return segments
+}
+
+// endsSentence 判断一个词是不是以句末标点结尾，中英文都认
+func endsSentence(word string) bool {
+	for _, mark := range []string{".", "?", "!", "。", "？", "！"} {
+		if strings.HasSuffix(word, mark) {
+			return true
+		}
+	}
+	return false
 }
