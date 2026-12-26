@@ -106,10 +106,10 @@ func splitWords(text string) []string {
 		isLetter := (ch >= 'a' && ch <= 'z') ||
 			(ch >= 'A' && ch <= 'Z')
 
-		isApostrophe := ch == '\'' || ch == '’'
+		isApostrophe := ch == '\'' || ch == '’' || ch == '‘'
 
 		if isLetter || isApostrophe {
-			if ch == '’' {
+			if ch == '’' || ch == '‘' {
 				ch = '\''
 			}
 
@@ -203,7 +203,11 @@ func extract(text string) []Result {
 	counts := make(map[string]int)
 
 	for _, word := range splitWords(text) {
-		counts[strings.ToLower(word)]++
+		word = strings.Trim(strings.ToLower(word), "'") // 去掉两边的引号
+		if _, ok := dict[word]; !ok {
+			word = strings.TrimSuffix(word, "'s")
+		}
+		counts[word]++
 	}
 
 	// 用空切片而不是 nil，这样没有结果时 JSON 返回 [] 而不是 null
@@ -247,7 +251,12 @@ func extract(text string) []Result {
 		}
 
 		// 一样生僻时，出现次数多的靠前
-		return results[i].Count > results[j].Count
+		if results[i].Count != results[j].Count {
+			return results[i].Count > results[j].Count
+		}
+
+		// 都一样时按字母顺序，保证每次结果相同
+		return results[i].Word < results[j].Word
 	})
 
 	return results

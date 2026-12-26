@@ -423,9 +423,9 @@ Exchange `vox.tasks`（direct，持久化），绑定三个持久队列：`trans
 | word | 文本中出现的词形（小写） |
 | count | 出现次数 |
 | rank | 原形的词频排名（越小越常见） |
-| translation | 原形的中文释义（取 ECDICT 翻译的第一行） |
+| translation | 文本中这个词形的中文释义（取 ECDICT 翻译的第一行） |
 
-排序：按 `count` 降序，次数相同按 `rank` 降序（越生僻越靠前）。没有匹配时返回 `{"words":[]}`。
+排序：按 `rank` 降序（越生僻越靠前），相同按 `count` 降序，再相同按字母顺序。没有匹配时返回 `{"words":[]}`。
 
 错误：`400` 请求体不是合法 JSON（纯文本 `invalid json`）。
 
