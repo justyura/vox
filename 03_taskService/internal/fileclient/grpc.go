@@ -5,6 +5,8 @@ import (
 
 	"github.com/google/uuid"
 	filepb "github.com/justyura/vox/02_fileService/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type GRPCClient struct {
@@ -48,5 +50,9 @@ func (g *GRPCClient) Delete(ctx context.Context, userID, fileID uuid.UUID) error
 		UserId: userID.String(),
 		FileId: fileID.String(),
 	})
+	// Already gone counts as deleted, so a delete that stopped halfway can be retried.
+	if status.Code(err) == codes.NotFound {
+		return nil
+	}
 	return err
 }
