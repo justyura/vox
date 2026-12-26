@@ -126,6 +126,24 @@ func TestCreateTask_QueueDown(t *testing.T) {
 	}
 }
 
+// Scenario: 任务刚发出去，worker 马上就汇报失败，状态要留在 failed
+func TestCreateTask_FastWorker(t *testing.T) {
+	// Given: 一个动作特别快的 worker
+	store := newFakeStore()
+	ts := NewTaskServer(store, newFakeFiles(), &fastWorker{store: store}, 300)
+
+	// When: 建一个转写任务
+	taskID, err := ts.CreateTask(context.Background(), uuid.New(), uuid.New(), "transcribe", "en")
+	if err != nil {
+		t.Fatalf("CreateTask 出错: %v", err)
+	}
+
+	// Then: 状态是 worker 汇报的 failed，没有被盖掉
+	if got := store.tasks[taskID].Status; got != model.StatusFailed {
+		t.Errorf("状态是 %s, 想要 failed", got)
+	}
+}
+
 // Scenario: 转码完成后 RabbitMQ 挂了，转写任务发不出去，状态变成 failed
 func TestReportStage_QueueDown(t *testing.T) {
 	// Given: 任务正在转码，这时队列挂了
@@ -307,6 +325,15 @@ func (q *fakeQueue) Distribute(ctx context.Context, jobID uuid.UUID, inputURL, o
 	}
 	q.sentTo = append(q.sentTo, taskType)
 	return nil
+}
+
+// fastWorker：任务一发出去，worker 立刻做失败了
+type fastWorker struct {
+	store *fakeStore
+}
+
+func (w *fastWorker) Distribute(ctx context.Context, jobID uuid.UUID, inputURL, outputURL string, taskType string, language string) error {
+	return w.store.UpdateStatus(ctx, jobID, model.StatusFailed)
 }
 
 // sameList 判断两个字符串列表是否完全一样（顺序也要一样）

@@ -45,12 +45,14 @@ func (t *TaskServer) CreateTask(ctx context.Context, userID, inputFileID uuid.UU
 		return taskID, err
 	}
 
+	// Before sending: a fast worker may report its status before Distribute returns.
+	if err := t.st.UpdateStatus(ctx, taskID, model.StatusDispatched); err != nil {
+		return taskID, err
+	}
+
 	// stage is the routing key
 	if err := t.ds.Distribute(ctx, taskID, inputURL, outputURL, stage, language); err != nil {
 		_ = t.st.UpdateStatus(ctx, taskID, model.StatusFailed)
-		return taskID, err
-	}
-	if err := t.st.UpdateStatus(ctx, taskID, model.StatusDispatched); err != nil {
 		return taskID, err
 	}
 	return taskID, nil

@@ -269,8 +269,8 @@ curl -X POST http://localhost:8081/api/v1/files/$FILE_ID/complete \
 创建时的行为：
 1. 生成 `task_id` 和结果文件记录（`result-<task_id>`），申请输入文件下载 URL 与结果文件上传 URL。
 2. 写入任务（`status=pending`，`stage` 初始化为 `type`；`type=transcribe` 时 `stage=transcode`）。
-3. 按 `stage` 作为 routing key 投递到 RabbitMQ exchange `vox.tasks`。投递失败则标记任务 `failed`。
-4. 成功后标记 `status=dispatched`。
+3. 标记 `status=dispatched`。先改状态再投递，避免盖掉 worker 汇报的状态。
+4. 按 `stage` 作为 routing key 投递到 RabbitMQ exchange `vox.tasks`。投递失败则标记任务 `failed`。
 
 #### GET /api/v1/tasks — 任务列表
 
