@@ -394,6 +394,24 @@ func TestTasks_Errors(t *testing.T) {
 	}
 }
 
+// Scenario: 建任务的参数不对，把 03 说的原因告诉用户
+func TestCreateTask_BadRequestReason(t *testing.T) {
+	// Given: 03 说任务类型不支持
+	store := newFakeStore()
+	tasks := newFakeTaskClient()
+	tasks.err = status.Error(codes.InvalidArgument, "unsupported task type")
+	r := newRouter(store, newFakeFileClient(), tasks)
+	token, _ := signup(t, r, store)
+
+	// When: 建一个类型是 abc 的任务
+	rec := doJSON(r, "POST", "/api/v1/tasks", `{"input_file_id":"file-1","type":"abc"}`, token)
+
+	// Then: 400，用户能看到原因
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "unsupported task type") {
+		t.Errorf("建任务: 状态码 %d, 返回 %s, 想要 400 和 unsupported task type", rec.Code, rec.Body)
+	}
+}
+
 // 工具函数
 
 // fakeStore：用 map 代替 postgres，key 是邮箱。getErr 不为空时，查用户会出错

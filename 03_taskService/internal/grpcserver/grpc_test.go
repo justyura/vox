@@ -49,6 +49,24 @@ func TestCreateTask_FileNotFound(t *testing.T) {
 	}
 }
 
+// Scenario: 不认识的任务类型，直接拒绝
+func TestCreateTask_UnknownType(t *testing.T) {
+	// Given: 一个正常的 03
+	gs := New(service.NewTaskServer(&fakeStore{}, &fakeFiles{}, nil, 300))
+
+	// When: 建一个类型是 abc 的任务
+	_, err := gs.CreateTask(context.Background(), &taskpb.CreateTaskRequest{
+		UserId:      uuid.New().String(),
+		InputFileId: uuid.New().String(),
+		Type:        "abc",
+	})
+
+	// Then: 类型不对
+	if got := status.Code(err); got != codes.InvalidArgument {
+		t.Errorf("CreateTask: 错误码是 %s, 想要 InvalidArgument", got)
+	}
+}
+
 // Scenario: ID 格式不对，返回 InvalidArgument
 func TestInvalidID(t *testing.T) {
 	// Given: 一个正常的 03

@@ -35,6 +35,10 @@ func (gs *GRPCServer) CreateTask(ctx context.Context, req *taskpb.CreateTaskRequ
 		return nil, status.Error(codes.InvalidArgument, "invalid input_file_id")
 	}
 	tasktype := req.Type
+	// No worker handles other types: RabbitMQ would drop the message and the task would never end.
+	if tasktype != "transcribe" {
+		return nil, status.Error(codes.InvalidArgument, "unsupported task type")
+	}
 
 	taskid, err := gs.ts.CreateTask(ctx, userid, fileid, tasktype, req.Language)
 	if err != nil {

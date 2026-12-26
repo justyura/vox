@@ -33,7 +33,7 @@ func CreateTask(client taskpb.TaskManagerClient) gin.HandlerFunc {
 		})
 		if err != nil {
 			if status.Code(err) == codes.InvalidArgument {
-				c.JSON(400, gin.H{"error": "invalid input_file_id"})
+				c.JSON(400, gin.H{"error": status.Convert(err).Message()})
 				return
 			}
 			if status.Code(err) == codes.NotFound {
