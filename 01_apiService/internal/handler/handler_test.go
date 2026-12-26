@@ -227,6 +227,72 @@ func TestFiles(t *testing.T) {
 	}
 }
 
+// Scenario: 02 说为什么失败，01 用对应的状态码告诉用户
+func TestFiles_Errors(t *testing.T) {
+	tests := []struct {
+		method string
+		path   string
+		code   codes.Code // 02 返回的错误码
+		want   int        // 用户看到的状态码
+	}{
+		{"GET", "/api/v1/download/file-1", codes.InvalidArgument, 400},
+		{"GET", "/api/v1/download/file-1", codes.NotFound, 404},
+		{"GET", "/api/v1/download/file-1", codes.Internal, 500},
+
+		{"POST", "/api/v1/files/file-1/complete", codes.InvalidArgument, 400},
+		{"POST", "/api/v1/files/file-1/complete", codes.NotFound, 404},
+		{"POST", "/api/v1/files/file-1/complete", codes.FailedPrecondition, 409},
+		{"POST", "/api/v1/files/file-1/complete", codes.Internal, 500},
+
+		{"DELETE", "/api/v1/files/file-1", codes.InvalidArgument, 400},
+		{"DELETE", "/api/v1/files/file-1", codes.NotFound, 404},
+		{"DELETE", "/api/v1/files/file-1", codes.Internal, 500},
+	}
+
+	store := newFakeStore()
+	files := newFakeFileClient()
+	r := newRouter(store, files, newFakeTaskClient())
+	token, _ := signup(t, r, store)
+
+	for _, tt := range tests {
+		files.err = status.Error(tt.code, "error from 02")
+		rec := do(r, tt.method, tt.path, nil, token)
+		if rec.Code != tt.want {
+			t.Errorf("%s %s, 02 返回 %s: 状态码 %d, 想要 %d", tt.method, tt.path, tt.code, rec.Code, tt.want)
+		}
+	}
+}
+
+// Scenario: 删文件要先让 03 删任务，03 说不行时，文件不能删
+func TestDeleteFile_TaskErrors(t *testing.T) {
+	tests := []struct {
+		code codes.Code // 03 返回的错误码
+		want int        // 用户看到的状态码
+	}{
+		{codes.InvalidArgument, 400},
+		{codes.FailedPrecondition, 409}, // 任务还在跑
+		{codes.Internal, 500},
+	}
+
+	store := newFakeStore()
+	files := newFakeFileClient()
+	tasks := newFakeTaskClient()
+	r := newRouter(store, files, tasks)
+	token, _ := signup(t, r, store)
+	files.files["file-1"] = &filepb.FileInfo{FileId: "file-1"}
+
+	for _, tt := range tests {
+		tasks.deleteErr = status.Error(tt.code, "error from 03")
+		rec := do(r, "DELETE", "/api/v1/files/file-1", nil, token)
+		if rec.Code != tt.want {
+			t.Errorf("03 返回 %s: 状态码 %d, 想要 %d", tt.code, rec.Code, tt.want)
+		}
+		if len(files.files) != 1 {
+			t.Fatalf("03 返回 %s: 文件被删掉了", tt.code)
+		}
+	}
+}
+
 // Feature: 任务 — 用户建转写任务、查看任务；01 只负责认人和转话给 03
 
 // Scenario: 建转写任务 → 列表里有它 → 能查到它
@@ -325,11 +391,13 @@ func (s *fakeStore) GetUserByEmail(ctx context.Context, email string) (*model.Us
 }
 
 // fakeFileClient：假的 02 服务。用 map 存文件，并记下最近一次收到的 user_id。
+// err 不为空时，下载、完成上传、删除都返回它。
 // 嵌入 interface，没用到的 gRPC 方法不用写。
 type fakeFileClient struct {
 	filepb.FileManagerClient
 	files      map[string]*filepb.FileInfo
 	lastUserID string
+	err        error
 }
 
 func newFakeFileClient() *fakeFileClient {
@@ -344,7 +412,7 @@ func (f *fakeFileClient) Upload(ctx context.Context, req *filepb.UploadRequest, 
 
 func (f *fakeFileClient) CompleteUpload(ctx context.Context, req *filepb.CompleteUploadRequest, opts ...grpc.CallOption) (*filepb.CompleteUploadReply, error) {
 	f.lastUserID = req.UserId
-	return &filepb.CompleteUploadReply{Size: 1234}, nil
+	return &filepb.CompleteUploadReply{Size: 1234}, f.err
 }
 
 func (f *fakeFileClient) ListFiles(ctx context.Context, req *filepb.ListFilesRequest, opts ...grpc.CallOption) (*filepb.ListFilesReply, error) {
@@ -360,10 +428,13 @@ func (f *fakeFileClient) ListFiles(ctx context.Context, req *filepb.ListFilesReq
 
 func (f *fakeFileClient) Download(ctx context.Context, req *filepb.DownloadRequest, opts ...grpc.CallOption) (*filepb.DownloadReply, error) {
 	f.lastUserID = req.UserId
-	return &filepb.DownloadReply{DownloadUrl: "https://oss.example/download/" + req.FileId}, nil
+	return &filepb.DownloadReply{DownloadUrl: "https://oss.example/download/" + req.FileId}, f.err
 }
 
 func (f *fakeFileClient) DeleteFile(ctx context.Context, req *filepb.DeleteFileRequest, opts ...grpc.CallOption) (*filepb.DeleteFileReply, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	f.lastUserID = req.UserId
 	delete(f.files, req.FileId)
 	return &filepb.DeleteFileReply{}, nil
@@ -376,6 +447,7 @@ type fakeTaskClient struct {
 	created      *taskpb.CreateTaskRequest
 	listedUser   string
 	deletedInput string
+	deleteErr    error
 }
 
 func newFakeTaskClient() *fakeTaskClient {
@@ -409,7 +481,7 @@ func (f *fakeTaskClient) GetTask(ctx context.Context, req *taskpb.GetTaskRequest
 
 func (f *fakeTaskClient) DeleteTasksByInput(ctx context.Context, req *taskpb.DeleteTasksByInputRequest, opts ...grpc.CallOption) (*taskpb.DeleteTasksByInputResponse, error) {
 	f.deletedInput = req.InputFileId
-	return &taskpb.DeleteTasksByInputResponse{}, nil
+	return &taskpb.DeleteTasksByInputResponse{}, f.deleteErr
 }
 
 // newRouter 照着 cmd/main.go 接上所有路由

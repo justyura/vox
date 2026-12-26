@@ -167,6 +167,7 @@ curl -X POST http://localhost:8081/api/v1/signup \
 
 | 状态码 | 响应 | 场景 |
 |---|---|---|
+| 400 | `{"error":"invalid file_id"}` | 文件 ID 格式不对 |
 | 404 | `{"error":"file not found"}` | 文件记录不存在或不属于当前用户 |
 | 409 | `{"error":"upload not completed"}` | 对象存储中还没有该对象（未 PUT 或 PUT 失败） |
 | 500 | `{"error":"complete upload failed"}` | 内部错误 |
@@ -195,7 +196,7 @@ curl -X POST http://localhost:8081/api/v1/files/$FILE_ID/complete \
 { "download_url": "http://minio:9000/vox/<file_id>?X-Amz-..." }
 ```
 
-错误：`404` `{"error":"file not found"}`（不存在或非本人文件）；`500` `{"error":"download failed"}`。
+错误：`400` `{"error":"invalid file_id"}`（文件 ID 格式不对）；`404` `{"error":"file not found"}`（不存在或非本人文件）；`500` `{"error":"download failed"}`。
 
 #### GET /api/v1/listfiles — 文件列表
 
@@ -230,6 +231,7 @@ curl -X POST http://localhost:8081/api/v1/files/$FILE_ID/complete \
 
 | 状态码 | 响应 | 场景 |
 |---|---|---|
+| 400 | `{"error":"invalid file_id"}` | 文件 ID 格式不对 |
 | 409 | `{"error":"这个文件还有任务在处理，完成后再删除"}` | 该文件还有 `pending` / `dispatched` / `processing` 状态的任务 |
 | 404 | `{"error":"file not found"}` | 文件不存在或不属于当前用户 |
 | 500 | `{"error":"delete tasks failed"}` / `{"error":"delete file failed"}` | 内部错误 |

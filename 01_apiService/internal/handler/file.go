@@ -49,6 +49,8 @@ func CompleteUpload(client filepb.FileManagerClient) gin.HandlerFunc {
 		})
 		if err != nil {
 			switch status.Code(err) {
+			case codes.InvalidArgument:
+				c.JSON(400, gin.H{"error": "invalid file_id"})
 			case codes.NotFound:
 				c.JSON(404, gin.H{"error": "file not found"})
 			case codes.FailedPrecondition:
@@ -77,6 +79,10 @@ func Download(client filepb.FileManagerClient) gin.HandlerFunc {
 			FileId: fileid,
 		})
 		if err != nil {
+			if status.Code(err) == codes.InvalidArgument {
+				c.JSON(400, gin.H{"error": "invalid file_id"})
+				return
+			}
 			if status.Code(err) == codes.NotFound {
 				c.JSON(404, gin.H{
 					"error": "file not found",
@@ -118,6 +124,10 @@ func DeleteFile(files filepb.FileManagerClient, tasks taskpb.TaskManagerClient) 
 			UserId:      userID,
 			InputFileId: fileID,
 		}); err != nil {
+			if status.Code(err) == codes.InvalidArgument {
+				c.JSON(400, gin.H{"error": "invalid file_id"})
+				return
+			}
 			if status.Code(err) == codes.FailedPrecondition {
 				c.JSON(409, gin.H{"error": "这个文件还有任务在处理，完成后再删除"})
 				return
@@ -130,6 +140,10 @@ func DeleteFile(files filepb.FileManagerClient, tasks taskpb.TaskManagerClient) 
 			UserId: userID,
 			FileId: fileID,
 		}); err != nil {
+			if status.Code(err) == codes.InvalidArgument {
+				c.JSON(400, gin.H{"error": "invalid file_id"})
+				return
+			}
 			if status.Code(err) == codes.NotFound {
 				c.JSON(404, gin.H{"error": "file not found"})
 				return
