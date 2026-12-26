@@ -362,6 +362,38 @@ func TestTasks(t *testing.T) {
 	}
 }
 
+// Scenario: 03 说为什么失败，01 用对应的状态码告诉用户
+func TestTasks_Errors(t *testing.T) {
+	tests := []struct {
+		method string
+		path   string
+		code   codes.Code // 03 返回的错误码
+		want   int        // 用户看到的状态码
+	}{
+		{"POST", "/api/v1/tasks", codes.InvalidArgument, 400},
+		{"POST", "/api/v1/tasks", codes.NotFound, 404}, // 要转写的文件不存在
+		{"POST", "/api/v1/tasks", codes.Internal, 500},
+
+		{"GET", "/api/v1/tasks/task-1", codes.InvalidArgument, 400},
+		{"GET", "/api/v1/tasks/task-1", codes.NotFound, 404},
+		{"GET", "/api/v1/tasks/task-1", codes.Internal, 500},
+	}
+
+	store := newFakeStore()
+	tasks := newFakeTaskClient()
+	r := newRouter(store, newFakeFileClient(), tasks)
+	token, _ := signup(t, r, store)
+
+	for _, tt := range tests {
+		tasks.err = status.Error(tt.code, "error from 03")
+		body := strings.NewReader(`{"input_file_id":"file-1","type":"transcribe"}`)
+		rec := do(r, tt.method, tt.path, body, token)
+		if rec.Code != tt.want {
+			t.Errorf("%s %s, 03 返回 %s: 状态码 %d, 想要 %d", tt.method, tt.path, tt.code, rec.Code, tt.want)
+		}
+	}
+}
+
 // 工具函数
 
 // fakeStore：用 map 代替 postgres，key 是邮箱。getErr 不为空时，查用户会出错
@@ -448,6 +480,7 @@ type fakeTaskClient struct {
 	listedUser   string
 	deletedInput string
 	deleteErr    error
+	err          error // 建任务、查任务时返回
 }
 
 func newFakeTaskClient() *fakeTaskClient {
@@ -455,6 +488,9 @@ func newFakeTaskClient() *fakeTaskClient {
 }
 
 func (f *fakeTaskClient) CreateTask(ctx context.Context, req *taskpb.CreateTaskRequest, opts ...grpc.CallOption) (*taskpb.CreateTaskResponse, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	f.created = req
 	f.tasks["task-1"] = &taskpb.Task{TaskId: "task-1", UserId: req.UserId, InputFileId: req.InputFileId, Type: req.Type}
 	return &taskpb.CreateTaskResponse{TaskId: "task-1"}, nil
@@ -472,6 +508,9 @@ func (f *fakeTaskClient) ListTasks(ctx context.Context, req *taskpb.ListTasksReq
 }
 
 func (f *fakeTaskClient) GetTask(ctx context.Context, req *taskpb.GetTaskRequest, opts ...grpc.CallOption) (*taskpb.GetTaskResponse, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	task, ok := f.tasks[req.TaskId]
 	if !ok {
 		return nil, status.Error(codes.NotFound, "task not found")

@@ -28,11 +28,11 @@ func New(ts *service.TaskServer) *GRPCServer {
 func (gs *GRPCServer) CreateTask(ctx context.Context, req *taskpb.CreateTaskRequest) (*taskpb.CreateTaskResponse, error) {
 	userid, err := uuid.Parse(req.UserId)
 	if err != nil {
-		return nil, err
+		return nil, status.Error(codes.InvalidArgument, "invalid user_id")
 	}
 	fileid, err := uuid.Parse(req.InputFileId)
 	if err != nil {
-		return nil, err
+		return nil, status.Error(codes.InvalidArgument, "invalid input_file_id")
 	}
 	tasktype := req.Type
 
@@ -46,7 +46,7 @@ func (gs *GRPCServer) CreateTask(ctx context.Context, req *taskpb.CreateTaskRequ
 func (gs *GRPCServer) ListTasks(ctx context.Context, req *taskpb.ListTasksRequest) (*taskpb.ListTasksResponse, error) {
 	userid, err := uuid.Parse(req.UserId)
 	if err != nil {
-		return nil, err
+		return nil, status.Error(codes.InvalidArgument, "invalid user_id")
 	}
 	tasks, err := gs.ts.ListTasks(ctx, userid)
 	if err != nil {
@@ -62,7 +62,7 @@ func (gs *GRPCServer) ListTasks(ctx context.Context, req *taskpb.ListTasksReques
 func (gs *GRPCServer) GetTask(ctx context.Context, req *taskpb.GetTaskRequest) (*taskpb.GetTaskResponse, error) {
 	taskid, err := uuid.Parse(req.TaskId)
 	if err != nil {
-		return nil, err
+		return nil, status.Error(codes.InvalidArgument, "invalid task_id")
 	}
 	task, err := gs.ts.GetTask(ctx, taskid)
 	if err != nil {
@@ -79,7 +79,7 @@ func (gs *GRPCServer) GetTask(ctx context.Context, req *taskpb.GetTaskRequest) (
 func (gs *GRPCServer) UpdateStatus(ctx context.Context, req *taskpb.UpdateStatusRequest) (*taskpb.UpdateStatusResponse, error) {
 	taskid, err := uuid.Parse(req.TaskId)
 	if err != nil {
-		return nil, err
+		return nil, status.Error(codes.InvalidArgument, "invalid task_id")
 	}
 	s := req.Status
 	if s != model.StatusCompleted && s != model.StatusFailed && s != model.StatusProcessing {

@@ -32,6 +32,14 @@ func CreateTask(client taskpb.TaskManagerClient) gin.HandlerFunc {
 			Language:    req.Language,
 		})
 		if err != nil {
+			if status.Code(err) == codes.InvalidArgument {
+				c.JSON(400, gin.H{"error": "invalid input_file_id"})
+				return
+			}
+			if status.Code(err) == codes.NotFound {
+				c.JSON(404, gin.H{"error": "file not found"})
+				return
+			}
 			c.JSON(500, gin.H{
 				"error": "create task failed",
 			})
@@ -56,6 +64,10 @@ func GetTask(client taskpb.TaskManagerClient) gin.HandlerFunc {
 			TaskId: taskid,
 		})
 		if err != nil {
+			if status.Code(err) == codes.InvalidArgument {
+				c.JSON(400, gin.H{"error": "invalid task_id"})
+				return
+			}
 			if status.Code(err) == codes.NotFound {
 				c.JSON(404, gin.H{"error": "task not found"})
 				return

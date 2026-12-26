@@ -266,7 +266,7 @@ curl -X POST http://localhost:8081/api/v1/files/$FILE_ID/complete \
 { "task_id": "<uuid>" }
 ```
 
-错误：`400` `{"error":"invalid request body"}`（JSON 不合法）；`400` `{"error":"input_file_id and type required"}`；`500` `{"error":"create task failed"}`（例如无法获取输入文件下载链接或消息投递失败）。
+错误：`400` `{"error":"invalid request body"}`（JSON 不合法）；`400` `{"error":"input_file_id and type required"}`；`400` `{"error":"invalid input_file_id"}`（文件 ID 格式不对）；`404` `{"error":"file not found"}`（文件不存在或非本人文件）；`500` `{"error":"create task failed"}`（例如消息投递失败）。
 
 创建时的行为：
 1. 生成 `task_id` 和结果文件记录（`result-<task_id>`），申请输入文件下载 URL 与结果文件上传 URL。
@@ -328,7 +328,7 @@ curl -X POST http://localhost:8081/api/v1/files/$FILE_ID/complete \
 
 响应 `200`：`{ "task": { ...Task，字段同上 } }`
 
-错误：`404` `{"error":"task not found"}`（任务不存在或不属于当前用户）；`500` `{"error":"query task failed"}`。
+错误：`400` `{"error":"invalid task_id"}`（任务 ID 格式不对）；`404` `{"error":"task not found"}`（任务不存在或不属于当前用户）；`500` `{"error":"query task failed"}`。
 
 ---
 
