@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/justyura/vox/03_taskService/internal/model"
 	"github.com/justyura/vox/03_taskService/internal/service"
 	taskpb "github.com/justyura/vox/03_taskService/proto"
@@ -65,9 +66,12 @@ func (gs *GRPCServer) GetTask(ctx context.Context, req *taskpb.GetTaskRequest) (
 	}
 	task, err := gs.ts.GetTask(ctx, taskid)
 	if err != nil {
-		return &taskpb.GetTaskResponse{
-			Task: toproto(task),
-		}, err
+		// A task deleted with its file is a normal answer, not a server fault:
+		// say so with the code the API layer turns into a 404.
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, status.Error(codes.NotFound, "task not found")
+		}
+		return nil, err
 	}
 	return &taskpb.GetTaskResponse{Task: toproto(task)}, nil
 }

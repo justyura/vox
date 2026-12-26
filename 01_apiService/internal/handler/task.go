@@ -3,6 +3,8 @@ package handler
 import (
 	"github.com/gin-gonic/gin"
 	taskpb "github.com/justyura/vox/03_taskService/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func CreateTask(client taskpb.TaskManagerClient) gin.HandlerFunc {
@@ -54,6 +56,10 @@ func GetTask(client taskpb.TaskManagerClient) gin.HandlerFunc {
 			TaskId: taskid,
 		})
 		if err != nil {
+			if status.Code(err) == codes.NotFound {
+				c.JSON(404, gin.H{"error": "task not found"})
+				return
+			}
 			c.JSON(500, gin.H{
 				"error": "query task failed",
 			})

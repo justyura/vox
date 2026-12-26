@@ -15,6 +15,8 @@ import (
 	filepb "github.com/justyura/vox/02_fileService/proto"
 	taskpb "github.com/justyura/vox/03_taskService/proto"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const testSecret = "test-secret"
@@ -254,6 +256,13 @@ func TestTasks(t *testing.T) {
 	if one.Task == nil || one.Task.TaskId != created.TaskID {
 		t.Errorf("查任务: 得到 %s, 想要 %s", rec.Body, created.TaskID)
 	}
+
+	// When: 查一个不存在的任务
+	// Then: 404
+	rec = do(r, "GET", "/api/v1/tasks/no-such-task", nil, token)
+	if rec.Code != 404 {
+		t.Errorf("查不存在的任务: 状态码 %d, 想要 404, 返回 %s", rec.Code, rec.Body)
+	}
 }
 
 // 工具函数
@@ -356,7 +365,11 @@ func (f *fakeTaskClient) ListTasks(ctx context.Context, req *taskpb.ListTasksReq
 }
 
 func (f *fakeTaskClient) GetTask(ctx context.Context, req *taskpb.GetTaskRequest, opts ...grpc.CallOption) (*taskpb.GetTaskResponse, error) {
-	return &taskpb.GetTaskResponse{Task: f.tasks[req.TaskId]}, nil
+	task, ok := f.tasks[req.TaskId]
+	if !ok {
+		return nil, status.Error(codes.NotFound, "task not found")
+	}
+	return &taskpb.GetTaskResponse{Task: task}, nil
 }
 
 func (f *fakeTaskClient) DeleteTasksByInput(ctx context.Context, req *taskpb.DeleteTasksByInputRequest, opts ...grpc.CallOption) (*taskpb.DeleteTasksByInputResponse, error) {
