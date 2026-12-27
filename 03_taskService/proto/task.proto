@@ -10,6 +10,7 @@ service TaskManager {
   rpc GetTask(GetTaskRequest) returns (GetTaskResponse);
   rpc UpdateStatus(UpdateStatusRequest) returns (UpdateStatusResponse);
   rpc PrepareSegments(PrepareSegmentsRequest) returns (PrepareSegmentsResponse);
+  rpc CompleteSegments(CompleteSegmentsRequest) returns (CompleteSegmentsResponse);
   rpc DeleteTasksByInput(DeleteTasksByInputRequest) returns (DeleteTasksByInputResponse);
 }
 
@@ -76,6 +77,13 @@ message SegmentRange {
 message PrepareSegmentsResponse {
   repeated SegmentUpload segments = 1;
 }
+
+// 03 根据父任务查询完整的切片清单，避免调用方漏报。
+message CompleteSegmentsRequest {
+  string task_id = 1;
+}
+
+message CompleteSegmentsResponse {}
 
 message SegmentUpload {
   int32 index = 1;

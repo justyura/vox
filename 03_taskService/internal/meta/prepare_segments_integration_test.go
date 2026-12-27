@@ -36,22 +36,7 @@ func TestPrepareSegments_Retry(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := &uploadFiles{owner: parent.UserID.String(), names: make(map[string]string)}
-	ts := service.NewTaskServer(store, client.NewGRPCClient(files), nil, 300)
-	listener := bufconn.Listen(1 << 20)
-	srv := grpc.NewServer()
-	taskpb.RegisterTaskManagerServer(srv, grpcserver.New(ts))
-	go srv.Serve(listener)
-	defer srv.Stop()
-	conn, err := grpc.NewClient("passthrough:///tasks",
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-			return listener.DialContext(ctx)
-		}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	tasks := taskpb.NewTaskManagerClient(conn)
+	tasks := newTaskClient(t, store, files)
 	req := &taskpb.PrepareSegmentsRequest{
 		TaskId: parent.TaskID.String(),
 		Segments: []*taskpb.SegmentRange{
@@ -121,4 +106,24 @@ func (f *uploadFiles) Upload(_ context.Context, req *filepb.UploadRequest, _ ...
 	}
 	f.names[id] = req.Filename
 	return &filepb.UploadReply{FileId: id, UploadUrl: "https://upload.invalid/" + id}, nil
+}
+
+func newTaskClient(t *testing.T, store meta.Store, files filepb.FileManagerClient) taskpb.TaskManagerClient {
+	t.Helper()
+	ts := service.NewTaskServer(store, client.NewGRPCClient(files), nil, 300)
+	listener := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer()
+	taskpb.RegisterTaskManagerServer(srv, grpcserver.New(ts))
+	go srv.Serve(listener)
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient("passthrough:///tasks",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return listener.DialContext(ctx)
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return taskpb.NewTaskManagerClient(conn)
 }

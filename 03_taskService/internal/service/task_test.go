@@ -268,6 +268,14 @@ func TestDeleteByInput_TaskDone(t *testing.T) {
 // 工具函数
 
 // fakeStore：用 map 代替 postgres
+func (s *fakeStore) SegmentFileIDs(context.Context, uuid.UUID) ([]uuid.UUID, error) {
+	panic("unexpected SegmentFileIDs")
+}
+
+func (s *fakeStore) FinishSegmentUploads(context.Context, uuid.UUID, []uuid.UUID, time.Time) (bool, error) {
+	panic("unexpected FinishSegmentUploads")
+}
+
 func (s *fakeStore) PrepareSegments(context.Context, uuid.UUID, []model.Segment) (uuid.UUID, []model.SegmentUpload, error) {
 	panic("unexpected PrepareSegments")
 }

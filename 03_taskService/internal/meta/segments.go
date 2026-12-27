@@ -3,6 +3,7 @@ package meta
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -96,4 +97,29 @@ func (p *Postgres) PrepareSegments(ctx context.Context, taskID uuid.UUID, segmen
 		return uuid.Nil, nil, err
 	}
 	return owner, uploads, nil
+}
+
+func (p *Postgres) SegmentFileIDs(ctx context.Context, taskID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := p.conn.Query(ctx, `SELECT input_file_id FROM task_segments WHERE task_id=$1 ORDER BY segment_index`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+// 只推进已核对过的切片清单。尚未派发消息，不能提前记录转写派发时间。
+func (p *Postgres) FinishSegmentUploads(ctx context.Context, taskID uuid.UUID, files []uuid.UUID, at time.Time) (bool, error) {
+	result, err := p.conn.Exec(ctx, `
+		WITH advanced AS (
+			UPDATE tasks SET stage='transcribe-long', status='pending'
+			WHERE id=$1 AND stage='transcode' AND status='processing'
+			  AND cardinality($2::uuid[]) > 0
+			  AND $2::uuid[] = ARRAY(SELECT input_file_id FROM task_segments WHERE task_id=$1 ORDER BY segment_index)
+			RETURNING id
+		)
+		INSERT INTO task_stage_timings (task_id, stage, completed_at)
+		SELECT id, 'transcode', $3 FROM advanced
+		ON CONFLICT (task_id, stage) DO UPDATE SET
+			completed_at = COALESCE(task_stage_timings.completed_at, EXCLUDED.completed_at)`, taskID, files, at)
+	return result.RowsAffected() > 0, err
 }

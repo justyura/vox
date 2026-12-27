@@ -42,3 +42,20 @@ func (gs *GRPCServer) PrepareSegments(ctx context.Context, req *taskpb.PrepareSe
 	}
 	return resp, nil
 }
+
+func (gs *GRPCServer) CompleteSegments(ctx context.Context, req *taskpb.CompleteSegmentsRequest) (*taskpb.CompleteSegmentsResponse, error) {
+	id, err := uuid.Parse(req.GetTaskId())
+	if err != nil || id == uuid.Nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid task_id")
+	}
+	err = gs.ts.CompleteSegments(ctx, id)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil, status.Error(codes.NotFound, "task not found")
+	case errors.Is(err, service.ErrSegmentsNotReady):
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	case err != nil:
+		return nil, err
+	}
+	return &taskpb.CompleteSegmentsResponse{}, nil
+}

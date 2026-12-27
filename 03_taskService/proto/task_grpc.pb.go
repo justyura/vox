@@ -24,6 +24,7 @@ const (
 	TaskManager_GetTask_FullMethodName            = "/task.TaskManager/GetTask"
 	TaskManager_UpdateStatus_FullMethodName       = "/task.TaskManager/UpdateStatus"
 	TaskManager_PrepareSegments_FullMethodName    = "/task.TaskManager/PrepareSegments"
+	TaskManager_CompleteSegments_FullMethodName   = "/task.TaskManager/CompleteSegments"
 	TaskManager_DeleteTasksByInput_FullMethodName = "/task.TaskManager/DeleteTasksByInput"
 )
 
@@ -36,6 +37,7 @@ type TaskManagerClient interface {
 	GetTask(ctx context.Context, in *GetTaskRequest, opts ...grpc.CallOption) (*GetTaskResponse, error)
 	UpdateStatus(ctx context.Context, in *UpdateStatusRequest, opts ...grpc.CallOption) (*UpdateStatusResponse, error)
 	PrepareSegments(ctx context.Context, in *PrepareSegmentsRequest, opts ...grpc.CallOption) (*PrepareSegmentsResponse, error)
+	CompleteSegments(ctx context.Context, in *CompleteSegmentsRequest, opts ...grpc.CallOption) (*CompleteSegmentsResponse, error)
 	DeleteTasksByInput(ctx context.Context, in *DeleteTasksByInputRequest, opts ...grpc.CallOption) (*DeleteTasksByInputResponse, error)
 }
 
@@ -97,6 +99,16 @@ func (c *taskManagerClient) PrepareSegments(ctx context.Context, in *PrepareSegm
 	return out, nil
 }
 
+func (c *taskManagerClient) CompleteSegments(ctx context.Context, in *CompleteSegmentsRequest, opts ...grpc.CallOption) (*CompleteSegmentsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CompleteSegmentsResponse)
+	err := c.cc.Invoke(ctx, TaskManager_CompleteSegments_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *taskManagerClient) DeleteTasksByInput(ctx context.Context, in *DeleteTasksByInputRequest, opts ...grpc.CallOption) (*DeleteTasksByInputResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DeleteTasksByInputResponse)
@@ -116,6 +128,7 @@ type TaskManagerServer interface {
 	GetTask(context.Context, *GetTaskRequest) (*GetTaskResponse, error)
 	UpdateStatus(context.Context, *UpdateStatusRequest) (*UpdateStatusResponse, error)
 	PrepareSegments(context.Context, *PrepareSegmentsRequest) (*PrepareSegmentsResponse, error)
+	CompleteSegments(context.Context, *CompleteSegmentsRequest) (*CompleteSegmentsResponse, error)
 	DeleteTasksByInput(context.Context, *DeleteTasksByInputRequest) (*DeleteTasksByInputResponse, error)
 	mustEmbedUnimplementedTaskManagerServer()
 }
@@ -141,6 +154,9 @@ func (UnimplementedTaskManagerServer) UpdateStatus(context.Context, *UpdateStatu
 }
 func (UnimplementedTaskManagerServer) PrepareSegments(context.Context, *PrepareSegmentsRequest) (*PrepareSegmentsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PrepareSegments not implemented")
+}
+func (UnimplementedTaskManagerServer) CompleteSegments(context.Context, *CompleteSegmentsRequest) (*CompleteSegmentsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CompleteSegments not implemented")
 }
 func (UnimplementedTaskManagerServer) DeleteTasksByInput(context.Context, *DeleteTasksByInputRequest) (*DeleteTasksByInputResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteTasksByInput not implemented")
@@ -256,6 +272,24 @@ func _TaskManager_PrepareSegments_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TaskManager_CompleteSegments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CompleteSegmentsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TaskManagerServer).CompleteSegments(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TaskManager_CompleteSegments_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TaskManagerServer).CompleteSegments(ctx, req.(*CompleteSegmentsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _TaskManager_DeleteTasksByInput_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DeleteTasksByInputRequest)
 	if err := dec(in); err != nil {
@@ -300,6 +334,10 @@ var TaskManager_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PrepareSegments",
 			Handler:    _TaskManager_PrepareSegments_Handler,
+		},
+		{
+			MethodName: "CompleteSegments",
+			Handler:    _TaskManager_CompleteSegments_Handler,
 		},
 		{
 			MethodName: "DeleteTasksByInput",
