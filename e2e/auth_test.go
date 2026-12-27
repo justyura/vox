@@ -13,9 +13,10 @@ import (
 )
 
 // 先启动 API 和用户数据库，再运行 go test -tags e2e -count=1 -v ./e2e
+const api = "http://127.0.0.1:8081/api/v1"
+
 // Scenario: 新用户注册并登录后，能用登录返回的 token 查到自己的邮箱
 func TestSignupAndLogin(t *testing.T) {
-	const api = "http://127.0.0.1:8081/api/v1"
 	client := &http.Client{Timeout: 5 * time.Second}
 
 	// Given: 每次用新邮箱，避免重复注册
@@ -78,5 +79,18 @@ func TestSignupAndLogin(t *testing.T) {
 	}
 	if user.Email != form.Get("email") {
 		t.Errorf("当前用户邮箱是 %s，期望 %s", user.Email, form.Get("email"))
+	}
+}
+
+// Scenario: 不带 token 查询当前用户，服务器应拒绝请求
+func TestWhoamiWithoutToken(t *testing.T) {
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(api + "/whoami")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("不带 token 请求 /whoami，得到 %d，期望 401", resp.StatusCode)
 	}
 }
