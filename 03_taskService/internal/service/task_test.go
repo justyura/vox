@@ -37,7 +37,7 @@ func TestShortAudio(t *testing.T) {
 	// When: 转码完成，输出是 60 秒的 wav
 	// Then: 派到 transcribe-short，stage 跟着变，状态 dispatched
 	files.completeSize = 32000 * 60
-	if err := ts.ReportStage(ctx, taskID, model.StatusCompleted); err != nil {
+	if err := ts.ReportStage(ctx, taskID, "transcode", model.StatusCompleted); err != nil {
 		t.Fatalf("转码完成 ReportStage 出错: %v", err)
 	}
 	if !sameList(queue.sentTo, []string{"transcode", "transcribe-short"}) {
@@ -50,7 +50,7 @@ func TestShortAudio(t *testing.T) {
 
 	// When: 转写完成
 	// Then: 任务 completed，不再派发
-	if err := ts.ReportStage(ctx, taskID, model.StatusCompleted); err != nil {
+	if err := ts.ReportStage(ctx, taskID, "transcribe-short", model.StatusCompleted); err != nil {
 		t.Fatalf("转写完成 ReportStage 出错: %v", err)
 	}
 	if store.tasks[taskID].Status != model.StatusCompleted {
@@ -77,7 +77,7 @@ func TestLongAudio(t *testing.T) {
 
 	// When: 转码完成，输出是 600 秒的 wav
 	files.completeSize = 32000 * 600
-	if err := ts.ReportStage(ctx, taskID, model.StatusCompleted); err != nil {
+	if err := ts.ReportStage(ctx, taskID, "transcode", model.StatusCompleted); err != nil {
 		t.Fatalf("ReportStage 出错: %v", err)
 	}
 
@@ -96,7 +96,7 @@ func TestReportStage_LateProcessing(t *testing.T) {
 	store.tasks[taskID] = model.Task{TaskID: taskID, Stage: "transcribe-short", Status: model.StatusCompleted}
 
 	// When: 队列把同一条消息又发了一次，worker 汇报 processing
-	err := ts.ReportStage(context.Background(), taskID, model.StatusProcessing)
+	err := ts.ReportStage(context.Background(), taskID, "transcribe-short", model.StatusProcessing)
 
 	// Then: 不报错，状态还是 completed
 	if err != nil {
@@ -104,6 +104,47 @@ func TestReportStage_LateProcessing(t *testing.T) {
 	}
 	if got := store.tasks[taskID].Status; got != model.StatusCompleted {
 		t.Errorf("状态是 %s, 想要 completed", got)
+	}
+}
+
+// Scenario: 转写还在处理，迟到的转码完成上报不能把整个任务标成 completed
+func TestReportStage_LateTranscodeCompletion(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	files := newFakeFiles()
+	ts := NewTaskServer(store, files, &fakeQueue{}, 300)
+	taskID := uuid.New()
+	store.tasks[taskID] = model.Task{TaskID: taskID, Stage: "transcode", Status: model.StatusProcessing}
+
+	// Given: 转码已上报完成，任务进入转写阶段
+	files.completeSize = 32000 * 600
+	if err := ts.ReportStage(ctx, taskID, "transcode", model.StatusCompleted); err != nil {
+		t.Fatalf("第一次转码完成上报出错：%v", err)
+	}
+	if got := store.tasks[taskID].Stage; got != "transcribe-long" {
+		t.Fatalf("任务阶段是 %s，期望 transcribe-long", got)
+	}
+
+	// 转写已上传结果，自己的完成上报还没到 03
+	if err := ts.ReportStage(ctx, taskID, "transcribe-long", model.StatusProcessing); err != nil {
+		t.Fatalf("转写开始上报出错：%v", err)
+	}
+	files.completeSize = 128
+
+	// When: 转码 Worker 重发了第一条完成上报
+	if err := ts.ReportStage(ctx, taskID, "transcode", model.StatusCompleted); err != nil {
+		t.Fatalf("重复的转码完成上报出错：%v", err)
+	}
+
+	// Then: 任务保持 processing，直到转写 Worker 自己上报完成
+	if got := store.tasks[taskID].Status; got != model.StatusProcessing {
+		t.Fatalf("任务状态是 %s，期望保持 processing", got)
+	}
+	if err := ts.ReportStage(ctx, taskID, "transcribe-long", model.StatusCompleted); err != nil {
+		t.Fatalf("转写完成上报出错：%v", err)
+	}
+	if got := store.tasks[taskID].Status; got != model.StatusCompleted {
+		t.Errorf("任务状态是 %s，期望 completed", got)
 	}
 }
 
@@ -154,7 +195,7 @@ func TestReportStage_QueueDown(t *testing.T) {
 	store.tasks[taskID] = model.Task{TaskID: taskID, Stage: "transcode", Status: model.StatusProcessing}
 
 	// When: 转码完成，要派发转写
-	err := ts.ReportStage(context.Background(), taskID, model.StatusCompleted)
+	err := ts.ReportStage(context.Background(), taskID, "transcode", model.StatusCompleted)
 
 	// Then: 返回队列的错误，状态是 failed
 	if !errors.Is(err, queue.err) {

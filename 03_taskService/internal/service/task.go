@@ -66,13 +66,13 @@ func (t *TaskServer) GetTask(ctx context.Context, taskid uuid.UUID) (model.Task,
 	return t.st.Get(ctx, taskid)
 }
 
-func (t *TaskServer) ReportStage(ctx context.Context, jobID uuid.UUID, status string) error {
+func (t *TaskServer) ReportStage(ctx context.Context, jobID uuid.UUID, reportedStage, status string) error {
 	task, err := t.st.Get(ctx, jobID)
 	if err != nil {
 		return err
 	}
-	// The queue can deliver a message twice: a finished task must not change again.
-	if task.Status == model.StatusCompleted {
+	// Redelivery can produce reports for a stage the task has already left.
+	if reportedStage != task.Stage || task.Status == model.StatusCompleted {
 		return nil
 	}
 	if status != model.StatusCompleted {

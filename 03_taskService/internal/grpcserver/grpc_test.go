@@ -87,6 +87,20 @@ func TestInvalidID(t *testing.T) {
 	}
 }
 
+// Scenario: Worker 上报时没有提供阶段，返回 InvalidArgument
+func TestUpdateStatus_MissingStage(t *testing.T) {
+	gs := New(service.NewTaskServer(&fakeStore{}, nil, nil, 300))
+
+	_, err := gs.UpdateStatus(context.Background(), &taskpb.UpdateStatusRequest{
+		TaskId: uuid.New().String(),
+		Status: model.StatusCompleted,
+	})
+
+	if got := status.Code(err); got != codes.InvalidArgument {
+		t.Errorf("UpdateStatus: 错误码是 %s, 想要 InvalidArgument", got)
+	}
+}
+
 // Scenario: 任务还在跑就删，返回 FailedPrecondition
 func TestDeleteTasksByInput_TaskRunning(t *testing.T) {
 	// Given: 这个文件有一个任务还在跑

@@ -89,7 +89,13 @@ func (gs *GRPCServer) UpdateStatus(ctx context.Context, req *taskpb.UpdateStatus
 	if s != model.StatusCompleted && s != model.StatusFailed && s != model.StatusProcessing {
 		return nil, status.Error(codes.InvalidArgument, "invalid status")
 	}
-	if err := gs.ts.ReportStage(ctx, taskid, s); err != nil {
+	stage := req.GetStage()
+	switch stage {
+	case "transcode", "transcribe-short", "transcribe-long":
+	default:
+		return nil, status.Error(codes.InvalidArgument, "invalid stage")
+	}
+	if err := gs.ts.ReportStage(ctx, taskid, stage, s); err != nil {
 		return nil, err
 	}
 	return &taskpb.UpdateStatusResponse{}, nil

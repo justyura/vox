@@ -462,7 +462,7 @@ curl -X POST http://localhost:8080/vocab/v1/extract \
 | CreateTask | `CreateTaskRequest{user_id, input_file_id, type, language}` | `CreateTaskResponse{task_id}` | 创建并投递任务 |
 | ListTasks | `ListTasksRequest{user_id}` | `ListTasksResponse{tasks[]Task}` | 用户任务列表 |
 | GetTask | `GetTaskRequest{task_id}` | `GetTaskResponse{task}` | 查询单个任务 |
-| UpdateStatus | `UpdateStatusRequest{task_id, status}` | `UpdateStatusResponse{}` | worker 上报状态；`status` 仅接受 `completed` / `failed` / `processing`，否则 `INVALID_ARGUMENT`。上报 `completed` 时触发产物确认与阶段推进（transcode → transcribe-*） |
+| UpdateStatus | `UpdateStatusRequest{task_id, status, stage}` | `UpdateStatusResponse{}` | Worker 必须上报 `stage`（`transcode`、`transcribe-short` 或 `transcribe-long`）和 `status`（`completed`、`failed` 或 `processing`）。非法值返回 `INVALID_ARGUMENT`。阶段与任务当前阶段不一致的上报直接忽略。当前阶段上报 `completed` 时确认产物，再推进阶段或结束任务。 |
 | DeleteTasksByInput | `DeleteTasksByInputRequest{user_id, input_file_id}` | `DeleteTasksByInputResponse{}` | 删除某输入文件的全部任务及其产物文件；存在未结束任务 → `FAILED_PRECONDITION` |
 
 `Task` 消息字段：`task_id`、`type`、`user_id`、`input_file_id`、`output_file_id`、`status`、`created_at`、`finished_at`、`stage`（`google.protobuf.Timestamp`）。

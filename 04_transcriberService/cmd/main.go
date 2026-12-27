@@ -18,6 +18,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
+const queueName = "transcribe-long"
+
 type config struct {
 	modelPath string
 	taskAddr  string
@@ -67,7 +69,7 @@ func run() error {
 	if err != nil {
 		log.Fatal("cannot initiate grpc client")
 	}
-	rp := reporter.New(taskpb.NewTaskManagerClient(conn))
+	rp := reporter.New(taskpb.NewTaskManagerClient(conn), queueName)
 
 	w := worker.NewWorker(ts, rp)
 	for {
@@ -92,7 +94,7 @@ func consume(addr string, w *worker.Worker) error {
 	if err := ch.Qos(1, 0, false); err != nil {
 		return err
 	}
-	msgs, err := ch.Consume("transcribe-long", "", false, false, false, false, nil)
+	msgs, err := ch.Consume(queueName, "", false, false, false, false, nil)
 	if err != nil {
 		return err
 	}

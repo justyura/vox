@@ -72,7 +72,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	rp := reporter.New(taskpb.NewTaskManagerClient(conn))
+	rp := reporter.New(taskpb.NewTaskManagerClient(conn), cfg.queue)
 
 	w := worker.NewWorker(ts, rp)
 	for {

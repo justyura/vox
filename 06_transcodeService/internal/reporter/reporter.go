@@ -8,12 +8,14 @@ import (
 )
 
 type GRPCReporter struct {
-	c taskpb.TaskManagerClient
+	c     taskpb.TaskManagerClient
+	stage string
 }
 
-func New(c taskpb.TaskManagerClient) *GRPCReporter {
+func New(c taskpb.TaskManagerClient, stage string) *GRPCReporter {
 	return &GRPCReporter{
-		c: c,
+		c:     c,
+		stage: stage,
 	}
 }
 
@@ -21,6 +23,7 @@ func (r *GRPCReporter) Report(ctx context.Context, jobID uuid.UUID, status strin
 	_, err := r.c.UpdateStatus(ctx, &taskpb.UpdateStatusRequest{
 		TaskId: jobID.String(),
 		Status: status,
+		Stage:  r.stage,
 	})
 	return err
 }

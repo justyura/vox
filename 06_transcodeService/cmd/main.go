@@ -61,7 +61,7 @@ func run() error {
 	if err != nil {
 		log.Fatal("cannot initiate grpc client")
 	}
-	rp := reporter.New(taskpb.NewTaskManagerClient(conn))
+	rp := reporter.New(taskpb.NewTaskManagerClient(conn), queueName)
 
 	w := worker.NewWorker(nm, rp)
 	for {

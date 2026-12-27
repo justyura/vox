@@ -55,6 +55,7 @@ message GetTaskResponse {
 message UpdateStatusRequest {
  string task_id = 1;
  string status = 2;
+ string stage = 3;
 }
 
 message UpdateStatusResponse {
