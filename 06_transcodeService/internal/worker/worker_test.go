@@ -109,6 +109,7 @@ func listDir(t *testing.T, dir string) []string {
 
 // fakeNormalizer：不跑 ffmpeg。记下收到的文件内容，输出一个内容为 "normalized wav" 的文件
 type fakeNormalizer struct {
+	Normalizer
 	dir        string
 	gotContent string
 }
@@ -128,6 +129,7 @@ func (f *fakeNormalizer) Normalize(ctx context.Context, src string) (string, err
 
 // fakeReporter：不发 gRPC，只把上报的状态按顺序记下来
 type fakeReporter struct {
+	Reporter
 	statuses []string
 }
 
