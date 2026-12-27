@@ -60,3 +60,8 @@ func (r *GRPCReporter) PrepareSegments(ctx context.Context, jobID uuid.UUID, par
 	}
 	return urls, nil
 }
+
+func (r *GRPCReporter) CompleteSegments(ctx context.Context, jobID uuid.UUID) error {
+	_, err := r.c.CompleteSegments(ctx, &taskpb.CompleteSegmentsRequest{TaskId: jobID.String()})
+	return err
+}

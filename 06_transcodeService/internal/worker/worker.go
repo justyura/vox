@@ -32,6 +32,7 @@ type Normalizer interface {
 }
 
 type Reporter interface {
+	CompleteSegments(ctx context.Context, jobID uuid.UUID) error
 	PrepareSegments(ctx context.Context, jobID uuid.UUID, parts []normalizer.Segment) ([]string, error)
 	Report(ctx context.Context, jobID uuid.UUID, status string) error
 }
@@ -53,8 +54,8 @@ func (w *Worker) Handle(ctx context.Context, msg TaskMessage) error {
 		return err
 	}
 	if segmented {
-		// 普通 completed 会让 03 确认整份 WAV。切片须由 CompleteSegments 单独确认。
-		return nil
+		// 普通 completed 会让 03 确认整份 WAV，不适用于切片。
+		return w.rp.CompleteSegments(ctx, msg.JobID)
 	}
 	return w.rp.Report(ctx, msg.JobID, "completed")
 }

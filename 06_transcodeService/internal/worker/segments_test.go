@@ -56,6 +56,9 @@ func TestHandle_UploadSegments(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if !sameList(tasks.completed, []string{msg.JobID.String()}) {
+		t.Errorf("期望仅确认当前父任务一次，收到 %v", tasks.completed)
+	}
 	if !sameList(tasks.statuses, []string{"processing"}) {
 		t.Errorf("切片上传不能触发整文件完成，实际状态 %v", tasks.statuses)
 	}
@@ -113,7 +116,13 @@ type segmentTasks struct {
 	baseURL        string
 	requests       []*taskpb.PrepareSegmentsRequest
 	statuses       []string
+	completed      []string
 	duplicateIndex bool
+}
+
+func (s *segmentTasks) CompleteSegments(_ context.Context, req *taskpb.CompleteSegmentsRequest, _ ...grpc.CallOption) (*taskpb.CompleteSegmentsResponse, error) {
+	s.completed = append(s.completed, req.TaskId)
+	return &taskpb.CompleteSegmentsResponse{}, nil
 }
 
 func (s *segmentTasks) UpdateStatus(_ context.Context, req *taskpb.UpdateStatusRequest, _ ...grpc.CallOption) (*taskpb.UpdateStatusResponse, error) {
@@ -169,6 +178,9 @@ func TestHandle_SegmentFailures(t *testing.T) {
 			msg := TaskMessage{JobID: uuid.New(), InputURL: storage.URL, OutputURL: storage.URL + "/whole.wav", SegmentSeconds: 120}
 			if err := worker.Handle(t.Context(), msg); err == nil {
 				t.Fatal("期望切片上传失败")
+			}
+			if len(tasks.completed) != 0 {
+				t.Error("上传失败不应确认切片")
 			}
 			if !sameList(tasks.statuses, []string{"processing", "failed"}) {
 				t.Errorf("状态上报错误: %v", tasks.statuses)
@@ -226,7 +238,7 @@ func TestHandle_SegmentAudioWithFFmpeg(t *testing.T) {
 				t.Fatalf("上传文件不符合预期: %v", uploaded)
 			}
 			if tc.wantFiles == 1 {
-				if len(tasks.requests) != 0 || uploaded["/whole.wav"] != 1 || !sameList(tasks.statuses, []string{"processing", "completed"}) {
+				if len(tasks.completed) != 0 || len(tasks.requests) != 0 || uploaded["/whole.wav"] != 1 || !sameList(tasks.statuses, []string{"processing", "completed"}) {
 					t.Fatal("短音频应走原流程")
 				}
 			} else if len(tasks.requests) != 1 || uploaded["/whole.wav"] != 0 || !sameList(tasks.statuses, []string{"processing"}) {
