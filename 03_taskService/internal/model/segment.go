@@ -1,8 +1,18 @@
 package model
 
+import "github.com/google/uuid"
+
 // Segment 表示原音频中的一个切片，时间范围包含相邻切片的重叠部分。
 type Segment struct {
 	Index   int
 	StartMS int64
 	EndMS   int64
+}
+
+// SegmentUpload 中两个 ID 持久化，上传地址每次请求时重新签发。
+type SegmentUpload struct {
+	Index     int
+	SegmentID uuid.UUID
+	FileID    uuid.UUID
+	UploadURL string
 }

@@ -34,6 +34,17 @@ func (g *GRPCClient) Request(ctx context.Context, userID, inputFileID uuid.UUID,
 	return dl.DownloadUrl, ul.UploadUrl, resultFileID, nil
 }
 
+func (g *GRPCClient) SegmentUpload(ctx context.Context, userID, fileID uuid.UUID, name string) (string, error) {
+	reply, err := g.c.Upload(ctx, &filepb.UploadRequest{UserId: userID.String(), Filename: name, SegmentFileId: fileID.String()})
+	if err != nil {
+		return "", err
+	}
+	if reply.GetFileId() != fileID.String() || reply.GetUploadUrl() == "" {
+		return "", status.Error(codes.FailedPrecondition, "invalid segment upload response")
+	}
+	return reply.UploadUrl, nil
+}
+
 func (g *GRPCClient) Complete(ctx context.Context, userID, fileID uuid.UUID) (int64, error) {
 	reply, err := g.c.CompleteUpload(ctx, &filepb.CompleteUploadRequest{
 		FileId: fileID.String(),

@@ -514,6 +514,230 @@ func (*UpdateStatusResponse) Descriptor() ([]byte, []int) {
 	return file_task_proto_rawDescGZIP(), []int{8}
 }
 
+type PrepareSegmentsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Segments      []*SegmentRange        `protobuf:"bytes,2,rep,name=segments,proto3" json:"segments,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareSegmentsRequest) Reset() {
+	*x = PrepareSegmentsRequest{}
+	mi := &file_task_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareSegmentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareSegmentsRequest) ProtoMessage() {}
+
+func (x *PrepareSegmentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_task_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareSegmentsRequest.ProtoReflect.Descriptor instead.
+func (*PrepareSegmentsRequest) Descriptor() ([]byte, []int) {
+	return file_task_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *PrepareSegmentsRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *PrepareSegmentsRequest) GetSegments() []*SegmentRange {
+	if x != nil {
+		return x.Segments
+	}
+	return nil
+}
+
+type SegmentRange struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Index         int32                  `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
+	StartMs       int64                  `protobuf:"varint,2,opt,name=start_ms,json=startMs,proto3" json:"start_ms,omitempty"`
+	EndMs         int64                  `protobuf:"varint,3,opt,name=end_ms,json=endMs,proto3" json:"end_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SegmentRange) Reset() {
+	*x = SegmentRange{}
+	mi := &file_task_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SegmentRange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SegmentRange) ProtoMessage() {}
+
+func (x *SegmentRange) ProtoReflect() protoreflect.Message {
+	mi := &file_task_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SegmentRange.ProtoReflect.Descriptor instead.
+func (*SegmentRange) Descriptor() ([]byte, []int) {
+	return file_task_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *SegmentRange) GetIndex() int32 {
+	if x != nil {
+		return x.Index
+	}
+	return 0
+}
+
+func (x *SegmentRange) GetStartMs() int64 {
+	if x != nil {
+		return x.StartMs
+	}
+	return 0
+}
+
+func (x *SegmentRange) GetEndMs() int64 {
+	if x != nil {
+		return x.EndMs
+	}
+	return 0
+}
+
+type PrepareSegmentsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Segments      []*SegmentUpload       `protobuf:"bytes,1,rep,name=segments,proto3" json:"segments,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareSegmentsResponse) Reset() {
+	*x = PrepareSegmentsResponse{}
+	mi := &file_task_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareSegmentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareSegmentsResponse) ProtoMessage() {}
+
+func (x *PrepareSegmentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_task_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareSegmentsResponse.ProtoReflect.Descriptor instead.
+func (*PrepareSegmentsResponse) Descriptor() ([]byte, []int) {
+	return file_task_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *PrepareSegmentsResponse) GetSegments() []*SegmentUpload {
+	if x != nil {
+		return x.Segments
+	}
+	return nil
+}
+
+type SegmentUpload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Index         int32                  `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
+	SegmentId     string                 `protobuf:"bytes,2,opt,name=segment_id,json=segmentId,proto3" json:"segment_id,omitempty"`
+	FileId        string                 `protobuf:"bytes,3,opt,name=file_id,json=fileId,proto3" json:"file_id,omitempty"`
+	UploadUrl     string                 `protobuf:"bytes,4,opt,name=upload_url,json=uploadUrl,proto3" json:"upload_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SegmentUpload) Reset() {
+	*x = SegmentUpload{}
+	mi := &file_task_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SegmentUpload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SegmentUpload) ProtoMessage() {}
+
+func (x *SegmentUpload) ProtoReflect() protoreflect.Message {
+	mi := &file_task_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SegmentUpload.ProtoReflect.Descriptor instead.
+func (*SegmentUpload) Descriptor() ([]byte, []int) {
+	return file_task_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *SegmentUpload) GetIndex() int32 {
+	if x != nil {
+		return x.Index
+	}
+	return 0
+}
+
+func (x *SegmentUpload) GetSegmentId() string {
+	if x != nil {
+		return x.SegmentId
+	}
+	return ""
+}
+
+func (x *SegmentUpload) GetFileId() string {
+	if x != nil {
+		return x.FileId
+	}
+	return ""
+}
+
+func (x *SegmentUpload) GetUploadUrl() string {
+	if x != nil {
+		return x.UploadUrl
+	}
+	return ""
+}
+
 type DeleteTasksByInputRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
@@ -524,7 +748,7 @@ type DeleteTasksByInputRequest struct {
 
 func (x *DeleteTasksByInputRequest) Reset() {
 	*x = DeleteTasksByInputRequest{}
-	mi := &file_task_proto_msgTypes[9]
+	mi := &file_task_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -536,7 +760,7 @@ func (x *DeleteTasksByInputRequest) String() string {
 func (*DeleteTasksByInputRequest) ProtoMessage() {}
 
 func (x *DeleteTasksByInputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_task_proto_msgTypes[9]
+	mi := &file_task_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -549,7 +773,7 @@ func (x *DeleteTasksByInputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteTasksByInputRequest.ProtoReflect.Descriptor instead.
 func (*DeleteTasksByInputRequest) Descriptor() ([]byte, []int) {
-	return file_task_proto_rawDescGZIP(), []int{9}
+	return file_task_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DeleteTasksByInputRequest) GetUserId() string {
@@ -574,7 +798,7 @@ type DeleteTasksByInputResponse struct {
 
 func (x *DeleteTasksByInputResponse) Reset() {
 	*x = DeleteTasksByInputResponse{}
-	mi := &file_task_proto_msgTypes[10]
+	mi := &file_task_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -586,7 +810,7 @@ func (x *DeleteTasksByInputResponse) String() string {
 func (*DeleteTasksByInputResponse) ProtoMessage() {}
 
 func (x *DeleteTasksByInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_task_proto_msgTypes[10]
+	mi := &file_task_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -599,7 +823,7 @@ func (x *DeleteTasksByInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteTasksByInputResponse.ProtoReflect.Descriptor instead.
 func (*DeleteTasksByInputResponse) Descriptor() ([]byte, []int) {
-	return file_task_proto_rawDescGZIP(), []int{10}
+	return file_task_proto_rawDescGZIP(), []int{14}
 }
 
 var File_task_proto protoreflect.FileDescriptor
@@ -641,17 +865,34 @@ const file_task_proto_rawDesc = "" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x14\n" +
 	"\x05stage\x18\x03 \x01(\tR\x05stage\"\x16\n" +
-	"\x14UpdateStatusResponse\"X\n" +
+	"\x14UpdateStatusResponse\"a\n" +
+	"\x16PrepareSegmentsRequest\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12.\n" +
+	"\bsegments\x18\x02 \x03(\v2\x12.task.SegmentRangeR\bsegments\"V\n" +
+	"\fSegmentRange\x12\x14\n" +
+	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x19\n" +
+	"\bstart_ms\x18\x02 \x01(\x03R\astartMs\x12\x15\n" +
+	"\x06end_ms\x18\x03 \x01(\x03R\x05endMs\"J\n" +
+	"\x17PrepareSegmentsResponse\x12/\n" +
+	"\bsegments\x18\x01 \x03(\v2\x13.task.SegmentUploadR\bsegments\"|\n" +
+	"\rSegmentUpload\x12\x14\n" +
+	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x1d\n" +
+	"\n" +
+	"segment_id\x18\x02 \x01(\tR\tsegmentId\x12\x17\n" +
+	"\afile_id\x18\x03 \x01(\tR\x06fileId\x12\x1d\n" +
+	"\n" +
+	"upload_url\x18\x04 \x01(\tR\tuploadUrl\"X\n" +
 	"\x19DeleteTasksByInputRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\"\n" +
 	"\rinput_file_id\x18\x02 \x01(\tR\vinputFileId\"\x1c\n" +
-	"\x1aDeleteTasksByInputResponse2\xe4\x02\n" +
+	"\x1aDeleteTasksByInputResponse2\xb4\x03\n" +
 	"\vTaskManager\x12?\n" +
 	"\n" +
 	"CreateTask\x12\x17.task.CreateTaskRequest\x1a\x18.task.CreateTaskResponse\x12<\n" +
 	"\tListTasks\x12\x16.task.ListTasksRequest\x1a\x17.task.ListTasksResponse\x126\n" +
 	"\aGetTask\x12\x14.task.GetTaskRequest\x1a\x15.task.GetTaskResponse\x12E\n" +
-	"\fUpdateStatus\x12\x19.task.UpdateStatusRequest\x1a\x1a.task.UpdateStatusResponse\x12W\n" +
+	"\fUpdateStatus\x12\x19.task.UpdateStatusRequest\x1a\x1a.task.UpdateStatusResponse\x12N\n" +
+	"\x0fPrepareSegments\x12\x1c.task.PrepareSegmentsRequest\x1a\x1d.task.PrepareSegmentsResponse\x12W\n" +
 	"\x12DeleteTasksByInput\x12\x1f.task.DeleteTasksByInputRequest\x1a .task.DeleteTasksByInputResponseB3Z1github.com/justyura/vox/03_taskService/proto;taskb\x06proto3"
 
 var (
@@ -666,7 +907,7 @@ func file_task_proto_rawDescGZIP() []byte {
 	return file_task_proto_rawDescData
 }
 
-var file_task_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_task_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_task_proto_goTypes = []any{
 	(*Task)(nil),                       // 0: task.Task
 	(*CreateTaskRequest)(nil),          // 1: task.CreateTaskRequest
@@ -677,30 +918,38 @@ var file_task_proto_goTypes = []any{
 	(*GetTaskResponse)(nil),            // 6: task.GetTaskResponse
 	(*UpdateStatusRequest)(nil),        // 7: task.UpdateStatusRequest
 	(*UpdateStatusResponse)(nil),       // 8: task.UpdateStatusResponse
-	(*DeleteTasksByInputRequest)(nil),  // 9: task.DeleteTasksByInputRequest
-	(*DeleteTasksByInputResponse)(nil), // 10: task.DeleteTasksByInputResponse
-	(*timestamppb.Timestamp)(nil),      // 11: google.protobuf.Timestamp
+	(*PrepareSegmentsRequest)(nil),     // 9: task.PrepareSegmentsRequest
+	(*SegmentRange)(nil),               // 10: task.SegmentRange
+	(*PrepareSegmentsResponse)(nil),    // 11: task.PrepareSegmentsResponse
+	(*SegmentUpload)(nil),              // 12: task.SegmentUpload
+	(*DeleteTasksByInputRequest)(nil),  // 13: task.DeleteTasksByInputRequest
+	(*DeleteTasksByInputResponse)(nil), // 14: task.DeleteTasksByInputResponse
+	(*timestamppb.Timestamp)(nil),      // 15: google.protobuf.Timestamp
 }
 var file_task_proto_depIdxs = []int32{
-	11, // 0: task.Task.created_at:type_name -> google.protobuf.Timestamp
-	11, // 1: task.Task.finished_at:type_name -> google.protobuf.Timestamp
+	15, // 0: task.Task.created_at:type_name -> google.protobuf.Timestamp
+	15, // 1: task.Task.finished_at:type_name -> google.protobuf.Timestamp
 	0,  // 2: task.ListTasksResponse.tasks:type_name -> task.Task
 	0,  // 3: task.GetTaskResponse.task:type_name -> task.Task
-	1,  // 4: task.TaskManager.CreateTask:input_type -> task.CreateTaskRequest
-	3,  // 5: task.TaskManager.ListTasks:input_type -> task.ListTasksRequest
-	5,  // 6: task.TaskManager.GetTask:input_type -> task.GetTaskRequest
-	7,  // 7: task.TaskManager.UpdateStatus:input_type -> task.UpdateStatusRequest
-	9,  // 8: task.TaskManager.DeleteTasksByInput:input_type -> task.DeleteTasksByInputRequest
-	2,  // 9: task.TaskManager.CreateTask:output_type -> task.CreateTaskResponse
-	4,  // 10: task.TaskManager.ListTasks:output_type -> task.ListTasksResponse
-	6,  // 11: task.TaskManager.GetTask:output_type -> task.GetTaskResponse
-	8,  // 12: task.TaskManager.UpdateStatus:output_type -> task.UpdateStatusResponse
-	10, // 13: task.TaskManager.DeleteTasksByInput:output_type -> task.DeleteTasksByInputResponse
-	9,  // [9:14] is the sub-list for method output_type
-	4,  // [4:9] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	10, // 4: task.PrepareSegmentsRequest.segments:type_name -> task.SegmentRange
+	12, // 5: task.PrepareSegmentsResponse.segments:type_name -> task.SegmentUpload
+	1,  // 6: task.TaskManager.CreateTask:input_type -> task.CreateTaskRequest
+	3,  // 7: task.TaskManager.ListTasks:input_type -> task.ListTasksRequest
+	5,  // 8: task.TaskManager.GetTask:input_type -> task.GetTaskRequest
+	7,  // 9: task.TaskManager.UpdateStatus:input_type -> task.UpdateStatusRequest
+	9,  // 10: task.TaskManager.PrepareSegments:input_type -> task.PrepareSegmentsRequest
+	13, // 11: task.TaskManager.DeleteTasksByInput:input_type -> task.DeleteTasksByInputRequest
+	2,  // 12: task.TaskManager.CreateTask:output_type -> task.CreateTaskResponse
+	4,  // 13: task.TaskManager.ListTasks:output_type -> task.ListTasksResponse
+	6,  // 14: task.TaskManager.GetTask:output_type -> task.GetTaskResponse
+	8,  // 15: task.TaskManager.UpdateStatus:output_type -> task.UpdateStatusResponse
+	11, // 16: task.TaskManager.PrepareSegments:output_type -> task.PrepareSegmentsResponse
+	14, // 17: task.TaskManager.DeleteTasksByInput:output_type -> task.DeleteTasksByInputResponse
+	12, // [12:18] is the sub-list for method output_type
+	6,  // [6:12] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_task_proto_init() }
@@ -714,7 +963,7 @@ func file_task_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_task_proto_rawDesc), len(file_task_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

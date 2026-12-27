@@ -9,6 +9,7 @@ service TaskManager {
   rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
   rpc GetTask(GetTaskRequest) returns (GetTaskResponse);
   rpc UpdateStatus(UpdateStatusRequest) returns (UpdateStatusResponse);
+  rpc PrepareSegments(PrepareSegmentsRequest) returns (PrepareSegmentsResponse);
   rpc DeleteTasksByInput(DeleteTasksByInputRequest) returns (DeleteTasksByInputResponse);
 }
 
@@ -59,6 +60,28 @@ message UpdateStatusRequest {
 }
 
 message UpdateStatusResponse {
+}
+
+message PrepareSegmentsRequest {
+  string task_id = 1;
+  repeated SegmentRange segments = 2;
+}
+
+message SegmentRange {
+  int32 index = 1;
+  int64 start_ms = 2;
+  int64 end_ms = 3;
+}
+
+message PrepareSegmentsResponse {
+  repeated SegmentUpload segments = 1;
+}
+
+message SegmentUpload {
+  int32 index = 1;
+  string segment_id = 2;
+  string file_id = 3;
+  string upload_url = 4;
 }
 
 message DeleteTasksByInputRequest {
