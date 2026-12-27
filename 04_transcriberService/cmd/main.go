@@ -105,8 +105,11 @@ func consume(addr string, w *worker.Worker) error {
 			d.Ack(false)
 			continue
 		}
-		if err := w.Handle(context.Background(), msg); err != nil {
-			log.Printf("job %s failed: %v", msg.JobID, err)
+		startedAt := time.Now()
+		handleErr := w.Handle(context.Background(), msg)
+		log.Printf("job %s processing_ms=%d", msg.JobID, time.Since(startedAt).Milliseconds())
+		if handleErr != nil {
+			log.Printf("job %s failed: %v", msg.JobID, handleErr)
 		}
 		d.Ack(false)
 	}
