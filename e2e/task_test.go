@@ -32,7 +32,7 @@ func TestTranscriptionCompletes(t *testing.T) {
 		t.Fatalf("任务类型是 %q，期望 transcribe", task.Type)
 	}
 
-	task = waitForTranscription(t, client, token, task, started)
+	task = waitForTranscription(t, client, token, task, started, 90*time.Second)
 	t.Logf("转写完成，用时 %s", time.Since(started).Round(time.Millisecond))
 	checkTranscript(t, client, token, task.OutputFileID)
 }
@@ -114,10 +114,9 @@ func createTranscriptionTask(t *testing.T, client *http.Client, token, fileID st
 }
 
 // waitForTranscription 每秒查一次，等任务完成或超时。
-func waitForTranscription(t *testing.T, client *http.Client, token string, task taskInfo, started time.Time) taskInfo {
+func waitForTranscription(t *testing.T, client *http.Client, token string, task taskInfo, started time.Time, timeout time.Duration) taskInfo {
 	t.Helper()
 	taskID := task.TaskID
-	const timeout = 90 * time.Second
 	for task.Status != "completed" {
 		if task.Status == "failed" {
 			t.Fatalf("任务 %s 在 %q 阶段失败", taskID, task.Stage)

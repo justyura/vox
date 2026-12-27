@@ -61,7 +61,7 @@ func runLoadRound(t *testing.T, client *http.Client, audio []byte, users, round 
 			t.Logf("BENCH_SAMPLE users=%d round=%d task=%s", users, round, taskID)
 
 			task := getTask(t, client, user.token, taskID)
-			task = waitForTranscription(t, client, user.token, task, started)
+			task = waitForTranscription(t, client, user.token, task, started, 90*time.Second)
 			checkTranscript(t, client, user.token, task.OutputFileID)
 		})
 	}
