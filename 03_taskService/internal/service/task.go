@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/justyura/vox/03_taskService/internal/distributor"
@@ -46,13 +47,13 @@ func (t *TaskServer) CreateTask(ctx context.Context, userID, inputFileID uuid.UU
 	}
 
 	// Before sending: a fast worker may report its status before Distribute returns.
-	if err := t.st.UpdateStatus(ctx, taskID, model.StatusDispatched); err != nil {
+	if err := t.st.UpdateStatus(ctx, taskID, stage, model.StatusDispatched, time.Now()); err != nil {
 		return taskID, err
 	}
 
 	// stage is the routing key
 	if err := t.ds.Distribute(ctx, taskID, inputURL, outputURL, stage, language); err != nil {
-		_ = t.st.UpdateStatus(ctx, taskID, model.StatusFailed)
+		_ = t.st.UpdateStatus(ctx, taskID, stage, model.StatusFailed, time.Now())
 		return taskID, err
 	}
 	return taskID, nil
@@ -67,6 +68,7 @@ func (t *TaskServer) GetTask(ctx context.Context, taskid uuid.UUID) (model.Task,
 }
 
 func (t *TaskServer) ReportStage(ctx context.Context, jobID uuid.UUID, reportedStage, status string) error {
+	reportedAt := time.Now()
 	task, err := t.st.Get(ctx, jobID)
 	if err != nil {
 		return err
@@ -76,7 +78,7 @@ func (t *TaskServer) ReportStage(ctx context.Context, jobID uuid.UUID, reportedS
 		return nil
 	}
 	if status != model.StatusCompleted {
-		return t.st.UpdateStatus(ctx, jobID, status)
+		return t.st.UpdateStatus(ctx, jobID, reportedStage, status, reportedAt)
 	}
 
 	size, err := t.fc.Complete(ctx, task.UserID, task.OutputFileID)
@@ -93,16 +95,17 @@ func (t *TaskServer) ReportStage(ctx context.Context, jobID uuid.UUID, reportedS
 		if err != nil {
 			return err
 		}
-		if err := t.st.Advance(ctx, jobID, stage, outputFileID); err != nil {
+		advanced, err := t.st.Advance(ctx, jobID, reportedStage, stage, outputFileID, reportedAt, time.Now())
+		if err != nil || !advanced {
 			return err
 		}
 		if err := t.ds.Distribute(ctx, jobID, inputURL, outputURL, stage, task.Language); err != nil {
-			_ = t.st.UpdateStatus(ctx, jobID, model.StatusFailed)
+			_ = t.st.UpdateStatus(ctx, jobID, stage, model.StatusFailed, time.Now())
 			return err
 		}
 		return nil
 	}
-	return t.st.UpdateStatus(ctx, jobID, model.StatusCompleted)
+	return t.st.UpdateStatus(ctx, jobID, reportedStage, model.StatusCompleted, reportedAt)
 }
 
 var ErrTaskActive = errors.New("a task for this file is still running, please retry after a few minutes")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/justyura/vox/03_taskService/internal/model"
@@ -294,22 +295,28 @@ func (s *fakeStore) Get(ctx context.Context, taskID uuid.UUID) (model.Task, erro
 	return s.tasks[taskID], nil
 }
 
-func (s *fakeStore) UpdateStatus(ctx context.Context, taskID uuid.UUID, status string) error {
+func (s *fakeStore) UpdateStatus(ctx context.Context, taskID uuid.UUID, stage, status string, at time.Time) error {
 	t := s.tasks[taskID]
+	if t.Stage != stage || t.Status == model.StatusCompleted {
+		return nil
+	}
 	t.Status = status
 	s.tasks[taskID] = t
 	return nil
 }
 
 // 和 postgres 的 SQL 一样：换 stage，旧的结果文件变成"转码文件"，记下新的结果文件，状态 dispatched
-func (s *fakeStore) Advance(ctx context.Context, taskID uuid.UUID, stage string, outputFileID uuid.UUID) error {
+func (s *fakeStore) Advance(ctx context.Context, taskID uuid.UUID, fromStage, toStage string, outputFileID uuid.UUID, completedAt, dispatchedAt time.Time) (bool, error) {
 	t := s.tasks[taskID]
-	t.Stage = stage
+	if t.Stage != fromStage || t.Status == model.StatusCompleted {
+		return false, nil
+	}
+	t.Stage = toStage
 	t.TranscodedFileID = uuid.NullUUID{UUID: t.OutputFileID, Valid: true}
 	t.OutputFileID = outputFileID
 	t.Status = model.StatusDispatched
 	s.tasks[taskID] = t
-	return nil
+	return true, nil
 }
 
 func (s *fakeStore) ListByInput(ctx context.Context, userID, inputFileID uuid.UUID) ([]model.Task, error) {
@@ -374,7 +381,7 @@ type fastWorker struct {
 }
 
 func (w *fastWorker) Distribute(ctx context.Context, jobID uuid.UUID, inputURL, outputURL string, taskType string, language string) error {
-	return w.store.UpdateStatus(ctx, jobID, model.StatusFailed)
+	return w.store.UpdateStatus(ctx, jobID, taskType, model.StatusFailed, time.Now())
 }
 
 // sameList 判断两个字符串列表是否完全一样（顺序也要一样）

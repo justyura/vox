@@ -2,6 +2,7 @@ package meta
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,20 +29,49 @@ func (p *Postgres) Create(ctx context.Context, t *model.Task) error {
 	return err
 }
 
-func (p *Postgres) UpdateStatus(ctx context.Context, taskID uuid.UUID, status string) error {
-	sql := "UPDATE tasks SET status=$2 WHERE id=$1"
-	if status == model.StatusCompleted || status == model.StatusFailed {
-		sql = "UPDATE tasks SET status=$2, finished_at=NOW() WHERE id=$1"
-	}
-	_, err := p.conn.Exec(ctx, sql, taskID, status)
+func (p *Postgres) UpdateStatus(ctx context.Context, taskID uuid.UUID, stage, status string, at time.Time) error {
+	// Write the task status and its timing in the same statement.
+	_, err := p.conn.Exec(ctx, `
+		WITH updated AS (
+			UPDATE tasks
+			SET status = $3::varchar,
+			    finished_at = CASE WHEN $3 IN ('completed', 'failed') THEN NOW() ELSE finished_at END
+			WHERE id = $1 AND stage = $2 AND status <> 'completed'
+			RETURNING id, stage, status
+		)
+		INSERT INTO task_stage_timings (task_id, stage, dispatched_at, started_at, completed_at)
+		SELECT id, stage,
+		       CASE WHEN status = 'dispatched' THEN $4::timestamptz END,
+		       CASE WHEN status = 'processing' THEN $4::timestamptz END,
+		       CASE WHEN status = 'completed' THEN $4::timestamptz END
+		FROM updated
+		WHERE status IN ('dispatched', 'processing', 'completed')
+		ON CONFLICT (task_id, stage) DO UPDATE SET
+		    dispatched_at = COALESCE(task_stage_timings.dispatched_at, EXCLUDED.dispatched_at),
+		    started_at = COALESCE(task_stage_timings.started_at, EXCLUDED.started_at),
+		    completed_at = COALESCE(task_stage_timings.completed_at, EXCLUDED.completed_at)`,
+		taskID, stage, status, at)
 	return err
 }
 
-func (p *Postgres) Advance(ctx context.Context, taskID uuid.UUID, stage string, outputFileID uuid.UUID) error {
-	_, err := p.conn.Exec(ctx,
-		`UPDATE tasks SET stage=$2, transcoded_file_id=result_file_id, result_file_id=$3, status=$4 WHERE id=$1`,
-		taskID, stage, outputFileID, model.StatusDispatched)
-	return err
+func (p *Postgres) Advance(ctx context.Context, taskID uuid.UUID, fromStage, toStage string, outputFileID uuid.UUID, completedAt, dispatchedAt time.Time) (bool, error) {
+	// Finish the old stage and timestamp dispatch of the new stage together.
+	result, err := p.conn.Exec(ctx, `
+		WITH advanced AS (
+			UPDATE tasks
+			SET stage = $3, transcoded_file_id = result_file_id, result_file_id = $4, status = 'dispatched'
+			WHERE id = $1 AND stage = $2 AND status <> 'completed'
+			RETURNING id
+		)
+		INSERT INTO task_stage_timings (task_id, stage, completed_at, dispatched_at)
+		SELECT id, $2, $5::timestamptz, NULL FROM advanced
+		UNION ALL
+		SELECT id, $3, NULL, $6::timestamptz FROM advanced
+		ON CONFLICT (task_id, stage) DO UPDATE SET
+		    completed_at = COALESCE(task_stage_timings.completed_at, EXCLUDED.completed_at),
+		    dispatched_at = COALESCE(task_stage_timings.dispatched_at, EXCLUDED.dispatched_at)`,
+		taskID, fromStage, toStage, outputFileID, completedAt, dispatchedAt)
+	return result.RowsAffected() > 0, err
 }
 
 func (p *Postgres) Get(ctx context.Context, taskID uuid.UUID) (model.Task, error) {
