@@ -2,7 +2,7 @@
 
 ## 运行 Go 压测
 
-先启动本地测试栈，使用 MinIO 存储，并将 `SHORT_AUDIO_SECONDS` 设为 `0`，让测试音频进入本地 Whisper 的队列。通过 Docker Compose 的 `--scale worker=1` 或 `--scale worker=2` 控制 Whisper Worker 数量。等 Worker 日志出现 `worker ready` 后，在仓库根目录运行。
+先启动本地测试栈，使用 MinIO 存储，并将 `SHORT_AUDIO_SECONDS` 设为 `0`，让测试音频进入本地 Whisper 的队列。通过 Docker Compose 的 `--scale worker=N` 控制 Whisper Worker 数量，本文最多测到 4 个。等 Worker 日志出现 `worker ready`、队列消费者数等于 Worker 数后，在仓库根目录运行。
 
 ```bash
 go test -tags=e2e,loadtest -count=1 -parallel=10 -timeout=10m -v -run '^TestTranscriptionLoad$' ./e2e
@@ -63,6 +63,53 @@ go test -tags=e2e,loadtest -count=1 -parallel=10 -timeout=10m -v -run '^TestTran
 
 在这组短音频测试中，增加一个 Whisper Worker 后，转写等待 p95 降低了 40.9%，任务总耗时 p99 降低了 28.4%。同时，单个任务的转写处理时间中位数增加了 36.8%。每组只有 100 个任务，p99 取决于第二慢的任务，可能随批次波动。逐任务 CSV 保存在本地 `data/e2e/two-worker-baseline.wM9xcG/two-worker-baseline.csv`。
 
+## 2026-12-27 单机 Whisper Worker 扩容曲线（1→4 个）
+
+在 `bb65fb0` 的构建上实测。环境同上：Apple M4 上的 Docker（10 vCPU、约 7.8 GiB 内存），Whisper 使用 CPU 后端（容器日志显示 `selected[cpu]`），模型 `ggml-tiny.bin`，1 个 FFmpeg Worker。在同一个隔离的 Compose 项目里按 1、2、3、4 的顺序依次扩容 Whisper Worker，每档都跑完整的 118 个任务，四档在同一场实验内连续完成，避免跨天对比。
+
+每档的流程：扩容后等每个 Worker 打出 `worker ready`、`transcribe-long` 队列的消费者数等于 Worker 数；用 1/3/5 人档热身，直到每个 Worker 都处理过至少一个任务；然后跑正式压测（10 人档 10 轮）。四档的 118 个任务全部成功，结束后队列为 0，且每个任务只出现在一个 Worker 的处理日志里，没有重复投递。任务在 Worker 间的分配：2 个时 57/61，3 个时 37/39/42，4 个时 25/29/32/32，队列按空闲程度分摊。
+
+10 人同时提交（每档 100 个任务）的结果：
+
+| Whisper Worker | 任务总耗时 p50 | p95 | p99 | 转写等待 p95 | 转写处理 p50 | 10 秒内完成 | 每轮墙钟耗时 | CPU 总和 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 8.07 | 14.46 | 15.11 | 12.52 | 1.41 | 63/100 | 14.51 | 292% |
+| 2 | 7.22 | 13.98 | 17.66 | 10.20 | 2.40 | 70/100 | 12.06 | 538% |
+| 3 | 6.88 | 13.00 | 14.25 | 8.75 | 3.17 | 78/100 | 11.47 | 589% |
+| 4 | 9.12 | 13.53 | 18.15 | 8.28 | 4.66 | 67/100 | 11.97 | 647% |
+
+表中耗时单位为秒。每轮墙钟耗时取 10 轮的中位数，口径是该轮最早任务创建到最晚任务完成的实际时间。CPU 总和是正式压测期间 `docker stats` 各 Worker CPU 使用率的均值之和。逐任务 CSV 保存在本地 `data/e2e/scaling-curve.7IpAJ8/scaling-curve.csv`。
+
+观察：
+
+- 1→3 个：任务总耗时 p50 从 8.07 降到 6.88（降低 14.7%），p95 从 14.46 降到 13.00（降低 10.1%），转写等待 p95 从 12.52 降到 8.75（降低 30.1%），每轮墙钟耗时从 14.51 降到 11.47（降低 21.0%），10 秒内完成从 63 增加到 78。
+- 代价是单任务转写处理 p50 从 1.41 涨到 3.17（增加 125%）：所有 Worker 共享同一台机器的 CPU，并发越高单条越慢，一部分并行收益被抵消。
+- 4 个时反向恶化：p50 比 3 个时高 32.5%，p99 高 27.4%，10 秒内完成回落到 67。CPU 总和只从 589% 升到 647%，说明机器已经喂不饱第 4 个实例；10 轮中每一轮的中位数都慢于 3 个 Worker 时的任何一轮，不是单轮波动。
+- 对照组（1 人档，同一时刻只有一条任务在处理）的单任务处理时间随实验顺序从 1.28 涨到 1.42、1.51、2.49 秒，说明后几档还叠加了机器在持续负载下的状态变化（如降频），四档之间的绝对差值含这部分误差。之前单独跑的双 Worker 对比 p50 为 6.17 秒，本次同条件重测为 7.22 秒，差异约 15%，也是同一量级。
+
+结论：在这台 10 vCPU 的机器上，CPU 版 Whisper 的单机扩容上限是 3 个 Worker。继续加 Worker 需要跨机器部署；单条长音频的耗时则要靠切片并行解决。
+
+## 2026-12-27 单用户长音频基准
+
+在 `bb65fb0` 的构建上实测。环境与短音频基准相同（Apple M4 上的 Docker，10 vCPU、约 7.8 GiB 内存，`ggml-tiny.bin`），1 个 FFmpeg Worker、1 个已预热的 Whisper Worker。素材为上文生成的 1、5、10 分钟音频。单用户依次提交，各跑 3 轮，共 9 个任务。全部完成并通过检查：转写文本含 `your country`，末段时间戳进入最后一个 12 秒片段。转码后的 WAV 实测为 60.0、300.0、600.0 秒。
+
+下表的耗时为 3 轮的中位数，单位为秒。
+
+| 音频 | 成功 | 任务总耗时（范围） | 转码等待 / 处理 | 转写等待 / 处理 | RTF |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 分钟 | 3/3 | 4.71（3.60–5.20） | 0.006 / 0.28 | 0.003 / 4.40 | 0.073 |
+| 5 分钟 | 3/3 | 20.65（18.65–21.02） | 0.003 / 0.39 | 0.003 / 20.21 | 0.067 |
+| 10 分钟 | 3/3 | 42.81（40.80–44.47） | 0.009 / 0.71 | 0.006 / 42.14 | 0.070 |
+
+观察：
+
+- 转写处理占总耗时的 93% 以上，转码处理最长 0.71 秒。
+- RTF 稳定在 0.067–0.073。音频从 1 分钟增加到 10 分钟，转写处理从 4.40 秒线性增长到 42.14 秒。
+- 单用户下两个阶段的等待都在 10 毫秒以内，耗时来自处理本身，不是排队。
+- 素材含重复语音和 1 秒静音间隙，Whisper 的效率可能与连续语音不同。做切片时用连续长语音复核速度和结果质量。
+
+按 RTF 推算，10 分钟音频切成 4 段、4 个 Worker 并行，每段处理约 10.5 秒，加上排队和合并开销，总耗时可能接近十几秒。这个估计尚未实测，且同机并发会拉长单段处理时间（短音频双 Worker 实测单任务处理增加 36.8%）。逐任务 CSV 保存在本地 `data/e2e/long-baseline.jvcsNu/long-audio-baseline.csv`。
+
 ## 对比指标
 
 | 指标 | 算法和看法 |
@@ -76,11 +123,54 @@ go test -tags=e2e,loadtest -count=1 -parallel=10 -timeout=10m -v -run '^TestTran
 
 p50 表示中位数。p95 和 p99 分别取从小到大排序后的第 `ceil(0.95 × 样本数)` 和第 `ceil(0.99 × 样本数)` 个值。样本较少时记中位数和范围。计时记录不全的任务单独计数，保留该任务的最终状态。
 
+## 准备长音频耗时测试素材
+
+在仓库根目录用 FFmpeg 生成 1、5、10 分钟的 MP3。源文件是 16 kHz 单声道的 11 秒语音，末尾补 1 秒静音，每 12 秒重复一次（192000 个采样点）。这样三份文件的语音内容和静音占比相同，最后一句也能完整保留。
+
+```bash
+mkdir -p data/e2e/long-audio
+for minutes in 1 5 10; do
+  ffmpeg -v error -n -i e2e/testdata/jfk.mp3 \
+    -af 'apad=whole_dur=12,aloop=loop=-1:size=192000' \
+    -t "$((minutes * 60))" -c:a libmp3lame -b:a 64k \
+    "data/e2e/long-audio/jfk-${minutes}m.mp3"
+done
+```
+
+生成的音频只保存在本地。用它们比较同一负载下的处理耗时和 RTF。重复语音可能影响 Whisper 的解码行为，评估真实长录音的速度和切片质量时，另用有参考稿的连续语音复测。
+
+### 运行单用户长音频基准
+
+使用已启用 `task_stage_timings` 的任务服务和各 1 个转码、Whisper Worker。确认队列空闲、`SHORT_AUDIO_SECONDS=0`，在仓库根目录先用短音频和 1 分钟音频预热，再跑 3 轮正式测试。
+
+```bash
+go test -tags=e2e -count=1 -run '^TestTranscriptionCompletes$' ./e2e
+go test -tags=e2e,loadtest -count=1 -run '^TestLongAudioBaseline$/^1m$' ./e2e
+go test -tags=e2e,loadtest -count=3 -v -timeout=35m -run '^TestLongAudioBaseline$' ./e2e
+```
+
+每轮依次提交 1、5、10 分钟的音频。测试检查结果中含 `your country`，且末段结束时间进入了最后一个 12 秒片段。测试日志中的 `LONG_SAMPLE` 给出音频分钟数和任务 ID。只取正式测试的 9 个 ID，排除预热。Go 每秒轮询一次，计算耗时用任务库的时间戳。
+
+在任务库的 SQL 控制台用下列查询核对单条记录。将 `任务ID` 换成日志中的 ID，`60` 换成对应的音频秒数（60、300 或 600）。
+
+```sql
+SELECT t.id, s.stage,
+       EXTRACT(EPOCH FROM s.started_at - s.dispatched_at) AS wait_s,
+       EXTRACT(EPOCH FROM s.completed_at - s.started_at) AS processing_s,
+       EXTRACT(EPOCH FROM t.finished_at - t.created_at) AS task_s,
+       CASE WHEN s.stage = 'transcribe-long'
+            THEN EXTRACT(EPOCH FROM s.completed_at - s.started_at) / 60 END AS rtf
+FROM tasks t JOIN task_stage_timings s ON s.task_id = t.id
+WHERE t.id = '任务ID'
+ORDER BY s.dispatched_at;
+```
+
 ## 对比场景
 
 | 场景 | 固定条件 | 主要看什么 |
 | --- | --- | --- |
 | 短音频突发 | 复用上面的 11 秒音频、10 人同时提交、10 轮。只把 Whisper Worker 从 1 个改成 2 个。 | 比较任务总耗时 p50、p95、p99 的降幅，同时检查转写等待时间、处理时间和成功率。 |
+| Worker 扩容曲线 | 同一套 11 秒音频、10 人同时提交，依次把 Whisper Worker 从 1 加到 4，每档重跑完整的 118 个任务。 | 每档的任务总耗时 p50/p95/p99、转写等待、单任务处理时间和 CPU 总和，判断单机扩容的上限。 |
 | 单条长音频 | 选约 1、5、10 分钟的语音，分别单独提交。优化前后跑同一份音频和同样的轮数。 | 单任务的转写处理时间、RTF 和结果质量。验证切片方案时固定 Worker 总数，比较原样转写与切片合并后的任务总耗时。 |
 | 长短混跑 | 一条 5 分钟任务进入 `processing` 后，再同时提交固定数量的 11 秒任务。对照组用同样数量的短任务，省去长任务。 | 短任务的等待和总耗时，以及长任务本身的完成耗时。验证队列隔离时固定 Worker 总数，比较启用隔离前后。 |
 
