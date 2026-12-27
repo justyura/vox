@@ -13,7 +13,7 @@ import (
 )
 
 // 先启动 API 和用户数据库，再运行 go test -tags e2e -count=1 -v ./e2e
-// Scenario: 新用户注册后，能用同一组邮箱和密码登录
+// Scenario: 新用户注册并登录后，能用登录返回的 token 查到自己的邮箱
 func TestSignupAndLogin(t *testing.T) {
 	const api = "http://127.0.0.1:8081/api/v1"
 	client := &http.Client{Timeout: 5 * time.Second}
@@ -52,5 +52,31 @@ func TestSignupAndLogin(t *testing.T) {
 	}
 	if result.Token == "" {
 		t.Fatal("登录成功，但没有返回 token")
+	}
+
+	// When: 请求当前用户的信息
+	req, err := http.NewRequest(http.MethodGet, api+"/whoami", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+result.Token)
+	who, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer who.Body.Close()
+	if who.StatusCode != http.StatusOK {
+		t.Fatalf("查询当前用户失败，状态码 %d", who.StatusCode)
+	}
+
+	// Then: 返回的邮箱和注册时一致
+	var user struct {
+		Email string `json:"email"`
+	}
+	if err := json.NewDecoder(who.Body).Decode(&user); err != nil {
+		t.Fatal(err)
+	}
+	if user.Email != form.Get("email") {
+		t.Errorf("当前用户邮箱是 %s，期望 %s", user.Email, form.Get("email"))
 	}
 }
