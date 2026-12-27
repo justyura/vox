@@ -108,6 +108,37 @@ func TestUploadAndDownload(t *testing.T) {
 	}
 }
 
+// Scenario: 文件所有者可以下载，另一个用户用同一个文件 ID 请求会收到 404
+func TestOtherUserCannotDownloadFile(t *testing.T) {
+	client := &http.Client{Timeout: 5 * time.Second}
+	_, ownerToken := signupAndLogin(t, client)
+	_, otherToken := signupAndLogin(t, client)
+
+	// Given: 用户 A 上传文件，并能下载它
+	content := []byte("file owned by user A")
+	fileID := uploadAndConfirm(t, client, ownerToken, "owned.txt", content)
+	if data := downloadFile(t, client, ownerToken, fileID); !bytes.Equal(data, content) {
+		t.Fatal("用户 A 下载的内容和上传时不一致")
+	}
+
+	// When: 用户 B 请求同一个文件的下载地址
+	req, err := http.NewRequest(http.MethodGet, api+"/download/"+fileID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+otherToken)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	// Then: API 对用户 B 返回 404
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("用户 B 请求下载地址得到 %d，期望 404", resp.StatusCode)
+	}
+}
+
 // downloadFile 向 API 申请下载地址，再从 MinIO 读取文件内容。
 func downloadFile(t *testing.T, client *http.Client, token, fileID string) []byte {
 	t.Helper()
