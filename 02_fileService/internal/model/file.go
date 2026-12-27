@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
+var ErrSegmentConflict = errors.New("segment file unavailable")
 var ErrNotFound = errors.New("not found")
 
 type File struct {

@@ -29,6 +29,20 @@ func (gs *GRPCServer) Upload(ctx context.Context, req *filepb.UploadRequest) (*f
 	if err != nil {
 		return nil, err
 	}
+	if req.SegmentFileId != "" {
+		id, err := uuid.Parse(req.SegmentFileId)
+		if err != nil || id == uuid.Nil || userid == uuid.Nil || req.Filename == "" {
+			return nil, status.Error(codes.InvalidArgument, "invalid segment upload")
+		}
+		link, err := gs.fs.PrepareSegmentUpload(ctx, userid, id, req.Filename)
+		if errors.Is(err, model.ErrSegmentConflict) {
+			return nil, status.Error(codes.FailedPrecondition, "segment file unavailable")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &filepb.UploadReply{FileId: id.String(), UploadUrl: link}, nil
+	}
 	fileid, link, err := gs.fs.Upload(ctx, userid, req.Filename)
 	if err != nil {
 		return nil, err

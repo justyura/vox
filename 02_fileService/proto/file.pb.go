@@ -22,9 +22,11 @@ const (
 )
 
 type UploadRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	Filename      string                 `protobuf:"bytes,2,opt,name=filename,proto3" json:"filename,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	UserId   string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Filename string                 `protobuf:"bytes,2,opt,name=filename,proto3" json:"filename,omitempty"`
+	// 03 为切片预分配的文件 ID。普通上传留空，由 02 生成。
+	SegmentFileId string `protobuf:"bytes,3,opt,name=segment_file_id,json=segmentFileId,proto3" json:"segment_file_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -69,6 +71,13 @@ func (x *UploadRequest) GetUserId() string {
 func (x *UploadRequest) GetFilename() string {
 	if x != nil {
 		return x.Filename
+	}
+	return ""
+}
+
+func (x *UploadRequest) GetSegmentFileId() string {
+	if x != nil {
+		return x.SegmentFileId
 	}
 	return ""
 }
@@ -582,10 +591,11 @@ var File_file_proto protoreflect.FileDescriptor
 const file_file_proto_rawDesc = "" +
 	"\n" +
 	"\n" +
-	"file.proto\x12\x04file\"D\n" +
+	"file.proto\x12\x04file\"l\n" +
 	"\rUploadRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1a\n" +
-	"\bfilename\x18\x02 \x01(\tR\bfilename\"E\n" +
+	"\bfilename\x18\x02 \x01(\tR\bfilename\x12&\n" +
+	"\x0fsegment_file_id\x18\x03 \x01(\tR\rsegmentFileId\"E\n" +
 	"\vUploadReply\x12\x1d\n" +
 	"\n" +
 	"upload_url\x18\x01 \x01(\tR\tuploadUrl\x12\x17\n" +

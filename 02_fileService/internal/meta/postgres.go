@@ -27,6 +27,23 @@ func (p *Postgres) Create(ctx context.Context, f *model.File) error {
 	return err
 }
 
+// ReserveSegment 只允许同一用户为同一待上传切片重新签名。
+func (p *Postgres) ReserveSegment(ctx context.Context, f *model.File) error {
+	result, err := p.conn.Exec(ctx, `INSERT INTO files (file_id, owner, filename, status)
+		VALUES ($1, $2, $3, 'pending') ON CONFLICT (file_id) DO NOTHING`, f.FileID, f.Owner, f.FileName)
+	if err != nil || result.RowsAffected() == 1 {
+		return err
+	}
+	existing, err := p.Get(ctx, f.FileID)
+	if err != nil {
+		return err
+	}
+	if existing.Owner != f.Owner || existing.FileName != f.FileName || existing.Status != "pending" {
+		return model.ErrSegmentConflict
+	}
+	return nil
+}
+
 func (p *Postgres) MarkReady(ctx context.Context, fileID string, size int64) error {
 	_, err := p.conn.Exec(ctx, "UPDATE files SET status = 'ready', size = $2 WHERE file_id = $1", fileID, size)
 	return err

@@ -447,7 +447,7 @@ curl -X POST http://localhost:8080/vocab/v1/extract \
 
 | RPC | 请求 | 响应 | 说明 |
 |---|---|---|---|
-| Upload | `UploadRequest{user_id, filename}` | `UploadReply{upload_url, file_id}` | 创建文件记录并返回预签名 PUT URL |
+| Upload | `UploadRequest{user_id, filename, segment_file_id?}` | `UploadReply{upload_url, file_id}` | 普通上传创建新文件。03 为切片指定 `segment_file_id` 时，同一用户、同一文件名的待上传文件可重新签发 PUT URL。 |
 | Download | `DownloadRequest{file_id, user_id}` | `DownloadReply{download_url}` | 校验归属后返回预签名 GET URL；不存在/无权限 → `NOT_FOUND` |
 | CompleteUpload | `CompleteUploadRequest{file_id, user_id}` | `CompleteUploadReply{size}` | 校验对象存在并标记 `ready`；不存在/无权限 → `NOT_FOUND`；对象未上传 → `FAILED_PRECONDITION` |
 | ListFiles | `ListFilesRequest{user_id}` | `ListFilesReply{files[]FileInfo}` | `FileInfo{file_id, owner, file_name, size, status, created_at}`（created_at 为 RFC3339） |

@@ -41,6 +41,14 @@ func (fs *FileServer) Upload(ctx context.Context, user uuid.UUID, filename strin
 	return f.FileID.String(), link, nil
 }
 
+func (fs *FileServer) PrepareSegmentUpload(ctx context.Context, owner, fileID uuid.UUID, name string) (string, error) {
+	f := &model.File{FileID: fileID, Owner: owner, FileName: name}
+	if err := fs.store.ReserveSegment(ctx, f); err != nil {
+		return "", err
+	}
+	return fs.oss.Upload(ctx, fileID.String())
+}
+
 var ErrUploadIncomplete = errors.New("upload not completed")
 
 func (fs *FileServer) CompleteUpload(ctx context.Context, user, fileid uuid.UUID) (int64, error) {

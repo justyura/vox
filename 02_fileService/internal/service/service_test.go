@@ -227,6 +227,16 @@ func (s *fakeStore) Create(ctx context.Context, f *model.File) error {
 	return nil
 }
 
+func (s *fakeStore) ReserveSegment(ctx context.Context, f *model.File) error {
+	if old, ok := s.files[f.FileID]; ok {
+		if old.Owner != f.Owner || old.FileName != f.FileName || old.Status != "pending" {
+			return model.ErrSegmentConflict
+		}
+		return nil
+	}
+	return s.Create(ctx, f)
+}
+
 func (s *fakeStore) List(ctx context.Context, owner uuid.UUID) ([]model.File, error) {
 	var out []model.File
 	for _, f := range s.files {
@@ -296,4 +306,29 @@ func (o *fakeOSS) Delete(ctx context.Context, fileID string) error {
 	}
 	delete(o.objects, fileID)
 	return nil
+}
+
+func TestPrepareSegmentUpload(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	fs := NewFileServer(newFakeOSS(), store)
+	owner, id := uuid.New(), uuid.New()
+	for range 2 {
+		link, err := fs.PrepareSegmentUpload(ctx, owner, id, "part.wav")
+		if err != nil || link != "https://oss.example/upload/"+id.String() {
+			t.Fatalf("申请上传地址失败: %v", err)
+		}
+	}
+	if len(store.files) != 1 {
+		t.Fatal("重复申请创建了多个文件")
+	}
+	if _, err := fs.PrepareSegmentUpload(ctx, uuid.New(), id, "part.wav"); !errors.Is(err, model.ErrSegmentConflict) {
+		t.Errorf("其他用户不应取得地址: %v", err)
+	}
+	if err := store.MarkReady(ctx, id.String(), 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.PrepareSegmentUpload(ctx, owner, id, "part.wav"); !errors.Is(err, model.ErrSegmentConflict) {
+		t.Errorf("已完成文件不应重新签名: %v", err)
+	}
 }
