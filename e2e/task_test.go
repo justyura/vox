@@ -7,11 +7,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
 
-// Scenario: 用户上传音频并创建任务后，可以等到转写完成
+// Scenario: 用户上传音频并创建任务后，可以下载正确的转写结果
 func TestTranscriptionCompletes(t *testing.T) {
 	// Given: 登录并上传一段音频
 	client := &http.Client{Timeout: 5 * time.Second}
@@ -83,6 +84,19 @@ func TestTranscriptionCompletes(t *testing.T) {
 		t.Fatal("转写完成，但没有返回结果文件 ID")
 	}
 	t.Logf("转写完成，用时 %s", time.Since(started).Round(time.Millisecond))
+
+	// Then: 下载结果，检查文字里有演讲中的一句短语
+	data := downloadFile(t, client, token, task.OutputFileID)
+	var transcript struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(data, &transcript); err != nil {
+		t.Fatalf("无法读取转写结果的 JSON，%v", err)
+	}
+	const expectedPhrase = "your country"
+	if !strings.Contains(strings.ToLower(transcript.Text), expectedPhrase) {
+		t.Errorf("转写结果应包含 %q，实际是 %q", expectedPhrase, transcript.Text)
+	}
 }
 
 type taskInfo struct {

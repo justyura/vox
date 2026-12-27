@@ -101,7 +101,16 @@ func TestUploadAndDownload(t *testing.T) {
 		t.Fatalf("文件 %s 在列表中的状态是 %q，期望 ready", fileID, status)
 	}
 
-	// When: 向 API 申请同一个文件的下载地址
+	// Then: 下载回来的内容和上传时一样
+	data := downloadFile(t, client, token, fileID)
+	if !bytes.Equal(data, content) {
+		t.Errorf("下载内容是 %q，期望 %q", data, content)
+	}
+}
+
+// downloadFile 向 API 申请下载地址，再从 MinIO 读取文件内容。
+func downloadFile(t *testing.T, client *http.Client, token, fileID string) []byte {
+	t.Helper()
 	downloadReq, err := http.NewRequest(http.MethodGet, api+"/download/"+fileID, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +131,6 @@ func TestUploadAndDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Then: 从 MinIO 下载，读到的内容和上传时一样
 	getReq := minioRequest(t, http.MethodGet, link.DownloadURL, nil)
 	file, err := client.Do(getReq)
 	if err != nil {
@@ -136,9 +144,7 @@ func TestUploadAndDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(data, content) {
-		t.Errorf("下载内容是 %q，期望 %q", data, content)
-	}
+	return data
 }
 
 // uploadAndConfirm 申请上传地址、直传内容、确认上传，返回文件 ID。
