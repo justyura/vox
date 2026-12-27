@@ -228,7 +228,7 @@ func minioRequest(t *testing.T, method, signedURL string, body io.Reader) *http.
 		t.Fatalf("%s 的预签名地址无效，期望指向 minio 容器", method)
 	}
 	signedHost := u.Host
-	u.Host = "127.0.0.1:9000"
+	u.Host = envOr("VOX_E2E_MINIO_ADDR", "127.0.0.1:9000")
 	req, err := http.NewRequest(method, u.String(), body)
 	if err != nil {
 		t.Fatal(err)

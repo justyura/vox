@@ -32,35 +32,9 @@ func TestTranscriptionCompletes(t *testing.T) {
 		t.Fatalf("任务类型是 %q，期望 transcribe", task.Type)
 	}
 
-	// 每秒查一次，等转码和转写都完成
-	const timeout = 90 * time.Second
-	for task.Status != "completed" {
-		if task.Status == "failed" {
-			t.Fatalf("任务在 %q 阶段失败", task.Stage)
-		}
-		if time.Since(started) >= timeout {
-			t.Fatalf("等待 %s 后任务仍是 %q，阶段是 %q", timeout, task.Status, task.Stage)
-		}
-		time.Sleep(time.Second)
-		task = getTask(t, client, token, taskID)
-	}
-	if task.OutputFileID == "" {
-		t.Fatal("转写完成，但没有返回结果文件 ID")
-	}
+	task = waitForTranscription(t, client, token, task, started)
 	t.Logf("转写完成，用时 %s", time.Since(started).Round(time.Millisecond))
-
-	// Then: 下载结果，检查文字里有演讲中的一句短语
-	data := downloadFile(t, client, token, task.OutputFileID)
-	var transcript struct {
-		Text string `json:"text"`
-	}
-	if err := json.Unmarshal(data, &transcript); err != nil {
-		t.Fatalf("无法读取转写结果的 JSON，%v", err)
-	}
-	const expectedPhrase = "your country"
-	if !strings.Contains(strings.ToLower(transcript.Text), expectedPhrase) {
-		t.Errorf("转写结果应包含 %q，实际是 %q", expectedPhrase, transcript.Text)
-	}
+	checkTranscript(t, client, token, task.OutputFileID)
 }
 
 // Scenario: 用户只能查询自己的转写任务
@@ -101,7 +75,11 @@ func uploadAudioAndCreateTask(t *testing.T, client *http.Client, token string) (
 		t.Fatal(err)
 	}
 	fileID = uploadAndConfirm(t, client, token, "jfk.mp3", content)
+	return fileID, createTranscriptionTask(t, client, token, fileID)
+}
 
+func createTranscriptionTask(t *testing.T, client *http.Client, token, fileID string) string {
+	t.Helper()
 	payload, err := json.Marshal(map[string]string{
 		"input_file_id": fileID,
 		"type":          "transcribe",
@@ -132,7 +110,44 @@ func uploadAudioAndCreateTask(t *testing.T, client *http.Client, token string) (
 	if result.TaskID == "" {
 		t.Fatal("创建任务后没有返回任务 ID")
 	}
-	return fileID, result.TaskID
+	return result.TaskID
+}
+
+// waitForTranscription 每秒查一次，等任务完成或超时。
+func waitForTranscription(t *testing.T, client *http.Client, token string, task taskInfo, started time.Time) taskInfo {
+	t.Helper()
+	taskID := task.TaskID
+	const timeout = 90 * time.Second
+	for task.Status != "completed" {
+		if task.Status == "failed" {
+			t.Fatalf("任务 %s 在 %q 阶段失败", taskID, task.Stage)
+		}
+		if time.Since(started) >= timeout {
+			t.Fatalf("任务 %s 等待 %s 后仍是 %q，阶段是 %q", taskID, timeout, task.Status, task.Stage)
+		}
+		time.Sleep(time.Second)
+		task = getTask(t, client, token, taskID)
+	}
+	if task.OutputFileID == "" {
+		t.Fatal("转写完成，但没有返回结果文件 ID")
+	}
+	return task
+}
+
+// checkTranscript 下载结果，检查文字里有演讲中的一句短语。
+func checkTranscript(t *testing.T, client *http.Client, token, outputFileID string) {
+	t.Helper()
+	data := downloadFile(t, client, token, outputFileID)
+	var transcript struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(data, &transcript); err != nil {
+		t.Fatalf("无法读取转写结果的 JSON，%v", err)
+	}
+	const expectedPhrase = "your country"
+	if !strings.Contains(strings.ToLower(transcript.Text), expectedPhrase) {
+		t.Errorf("转写结果应包含 %q，实际是 %q", expectedPhrase, transcript.Text)
+	}
 }
 
 type taskInfo struct {

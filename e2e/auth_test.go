@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
 	"testing"
 	"time"
 
@@ -14,7 +15,14 @@ import (
 
 // 跑整套测试前，启动 api、file、task、transcoder、worker 及其依赖，使用本地 MinIO。
 // 等 worker 日志出现 worker ready，再运行 go test -tags e2e -count=1 -v ./e2e。
-const api = "http://127.0.0.1:8081/api/v1"
+var api = envOr("VOX_E2E_API_URL", "http://127.0.0.1:8081/api/v1")
+
+func envOr(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
 
 // signupAndLogin 给每个测试注册一个独立账号，返回邮箱和登录 token。
 func signupAndLogin(t *testing.T, client *http.Client) (email, token string) {
