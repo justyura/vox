@@ -12,8 +12,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// 跑整套测试前，先启动 api、file、task 及其依赖，并使用本地 MinIO。
-// 测试命令：go test -tags e2e -count=1 -v ./e2e
+// 跑整套测试前，启动 api、file、task、transcoder、worker 及其依赖，使用本地 MinIO。
+// 等 worker 日志出现 worker ready，再运行 go test -tags e2e -count=1 -v ./e2e。
 const api = "http://127.0.0.1:8081/api/v1"
 
 // signupAndLogin 给每个测试注册一个独立账号，返回邮箱和登录 token。

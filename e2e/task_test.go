@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// Scenario: 用户上传音频后，可以创建转写任务并查到它
-func TestCreateTranscriptionTask(t *testing.T) {
+// Scenario: 用户上传音频并创建任务后，可以等到转写完成
+func TestTranscriptionCompletes(t *testing.T) {
 	// Given: 登录并上传一段音频
 	client := &http.Client{Timeout: 5 * time.Second}
 	_, token := signupAndLogin(t, client)
@@ -55,7 +55,48 @@ func TestCreateTranscriptionTask(t *testing.T) {
 	}
 
 	// Then: 用任务 ID 能查到任务，任务绑定的是刚上传的文件
-	getReq, err := http.NewRequest(http.MethodGet, api+"/tasks/"+result.TaskID, nil)
+	started := time.Now()
+	task := getTask(t, client, token, result.TaskID)
+	if task.TaskID != result.TaskID {
+		t.Fatalf("查到的任务 ID 是 %q，期望 %q", task.TaskID, result.TaskID)
+	}
+	if task.InputFileID != fileID {
+		t.Fatalf("任务使用的文件 ID 是 %q，期望 %q", task.InputFileID, fileID)
+	}
+	if task.Type != "transcribe" {
+		t.Fatalf("任务类型是 %q，期望 transcribe", task.Type)
+	}
+
+	// 每秒查一次，等转码和转写都完成
+	const timeout = 90 * time.Second
+	for task.Status != "completed" {
+		if task.Status == "failed" {
+			t.Fatalf("任务在 %q 阶段失败", task.Stage)
+		}
+		if time.Since(started) >= timeout {
+			t.Fatalf("等待 %s 后任务仍是 %q，阶段是 %q", timeout, task.Status, task.Stage)
+		}
+		time.Sleep(time.Second)
+		task = getTask(t, client, token, result.TaskID)
+	}
+	if task.OutputFileID == "" {
+		t.Fatal("转写完成，但没有返回结果文件 ID")
+	}
+	t.Logf("转写完成，用时 %s", time.Since(started).Round(time.Millisecond))
+}
+
+type taskInfo struct {
+	TaskID       string `json:"task_id"`
+	InputFileID  string `json:"input_file_id"`
+	OutputFileID string `json:"output_file_id"`
+	Type         string `json:"type"`
+	Status       string `json:"status"`
+	Stage        string `json:"stage"`
+}
+
+func getTask(t *testing.T, client *http.Client, token, taskID string) taskInfo {
+	t.Helper()
+	getReq, err := http.NewRequest(http.MethodGet, api+"/tasks/"+taskID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,22 +110,10 @@ func TestCreateTranscriptionTask(t *testing.T) {
 		t.Fatalf("查询转写任务失败，状态码 %d", found.StatusCode)
 	}
 	var response struct {
-		Task struct {
-			TaskID      string `json:"task_id"`
-			InputFileID string `json:"input_file_id"`
-			Type        string `json:"type"`
-		} `json:"task"`
+		Task taskInfo `json:"task"`
 	}
 	if err := json.NewDecoder(found.Body).Decode(&response); err != nil {
 		t.Fatal(err)
 	}
-	if response.Task.TaskID != result.TaskID {
-		t.Errorf("查到的任务 ID 是 %q，期望 %q", response.Task.TaskID, result.TaskID)
-	}
-	if response.Task.InputFileID != fileID {
-		t.Errorf("任务使用的文件 ID 是 %q，期望 %q", response.Task.InputFileID, fileID)
-	}
-	if response.Task.Type != "transcribe" {
-		t.Errorf("任务类型是 %q，期望 transcribe", response.Task.Type)
-	}
+	return response.Task
 }
