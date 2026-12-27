@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,13 +14,26 @@ import (
 
 // Scenario: 登录后申请上传文件，拿到文件 ID 和上传地址
 func TestRequestUpload(t *testing.T) {
-	// Given: 已登录的用户
 	client := &http.Client{Timeout: 5 * time.Second}
 	_, token := signupAndLogin(t, client)
 
-	// When: 先把文件名发给 API，文件内容还没传
+	fileID, uploadURL := requestUpload(t, client, token, "talk.mp3")
+
+	if fileID == "" {
+		t.Error("没有返回文件 ID")
+	}
+	u, err := url.Parse(uploadURL)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		t.Error("没有返回有效的上传地址")
+	}
+}
+
+// requestUpload 用登录 token 申请上传文件名，返回文件 ID 和上传地址。
+func requestUpload(t *testing.T, client *http.Client, token, filename string) (fileID, uploadURL string) {
+	t.Helper()
+
 	form := url.Values{}
-	form.Set("filename", "talk.mp3")
+	form.Set("filename", filename)
 	req, err := http.NewRequest(http.MethodPost, api+"/upload", strings.NewReader(form.Encode()))
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +49,6 @@ func TestRequestUpload(t *testing.T) {
 		t.Fatalf("申请上传失败，状态码 %d", resp.StatusCode)
 	}
 
-	// Then: 拿到文件 ID 和上传地址
 	var result struct {
 		FileID    string `json:"file_id"`
 		UploadURL string `json:"upload_url"`
@@ -43,11 +56,40 @@ func TestRequestUpload(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatal(err)
 	}
-	if result.FileID == "" {
-		t.Error("没有返回文件 ID")
+	return result.FileID, result.UploadURL
+}
+
+// Scenario: 用申请到的上传地址，能把文件内容直接传到存储
+func TestUploadContent(t *testing.T) {
+	client := &http.Client{Timeout: 5 * time.Second}
+	_, token := signupAndLogin(t, client)
+	_, uploadURL := requestUpload(t, client, token, "talk.mp3")
+
+	// When: 把文件内容直接传到上传地址，不经过 API
+	u, err := url.Parse(uploadURL)
+	if err != nil {
+		t.Fatal(err)
 	}
-	u, err := url.Parse(result.UploadURL)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		t.Error("没有返回有效的上传地址")
+	// MinIO 签发的地址里主机名是容器名，宿主机解析不了；
+	// 只替换连接的地址，Host 头保持原样，否则签名对不上。
+	host, _, err := net.SplitHostPort(u.Host)
+	if err != nil || host != "minio" {
+		t.Fatalf("上传地址是 %s，期望指向 minio 容器", uploadURL)
+	}
+	u.Host = net.JoinHostPort("127.0.0.1", "9000")
+	req, err := http.NewRequest(http.MethodPut, u.String(), strings.NewReader("not really an mp3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "minio:9000"
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	// Then: 存储接受这次上传
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		t.Errorf("上传到存储失败，状态码 %d", resp.StatusCode)
 	}
 }
