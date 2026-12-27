@@ -4,7 +4,7 @@ package e2e
 
 import (
 	"encoding/json"
-	"net"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -59,31 +59,16 @@ func requestUpload(t *testing.T, client *http.Client, token, filename string) (f
 	return result.FileID, result.UploadURL
 }
 
-// Scenario: 上传文件并确认完成后，文件列表显示 ready
-func TestUploadAndConfirm(t *testing.T) {
+// Scenario: 上传文件并确认完成后，下载内容和上传时完全一致
+func TestUploadAndDownload(t *testing.T) {
 	client := &http.Client{Timeout: 5 * time.Second}
 	_, token := signupAndLogin(t, client)
 	fileID, uploadURL := requestUpload(t, client, token, "talk.mp3")
 
-	// When: 把文件内容直接传到上传地址，不经过 API
-	u, err := url.Parse(uploadURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// MinIO 签发的地址里主机名是容器名，宿主机解析不了；
-	// 只替换连接的地址，Host 头保持原样，否则签名对不上。
-	host, _, err := net.SplitHostPort(u.Host)
-	if err != nil || host != "minio" {
-		t.Fatalf("上传地址是 %s，期望指向 minio 容器", uploadURL)
-	}
-	u.Host = net.JoinHostPort("127.0.0.1", "9000")
+	// When: 把文件内容直接传到 MinIO
 	const content = "not really an mp3"
-	req, err := http.NewRequest(http.MethodPut, u.String(), strings.NewReader(content))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Host = "minio:9000"
-	resp, err := client.Do(req)
+	putReq := minioRequest(t, http.MethodPut, uploadURL, strings.NewReader(content))
+	resp, err := client.Do(putReq)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,13 +125,70 @@ func TestUploadAndConfirm(t *testing.T) {
 	if err := json.NewDecoder(list.Body).Decode(&result); err != nil {
 		t.Fatal(err)
 	}
+	var status string
 	for _, file := range result.Files {
 		if file.FileID == fileID {
-			if file.Status != "ready" {
-				t.Errorf("文件状态是 %q，期望 ready", file.Status)
-			}
-			return
+			status = file.Status
+			break
 		}
 	}
-	t.Fatalf("文件列表中找不到文件 %s", fileID)
+	if status != "ready" {
+		t.Fatalf("文件 %s 在列表中的状态是 %q，期望 ready", fileID, status)
+	}
+
+	// When: 向 API 申请同一个文件的下载地址
+	downloadReq, err := http.NewRequest(http.MethodGet, api+"/download/"+fileID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	downloadReq.Header.Set("Authorization", "Bearer "+token)
+	download, err := client.Do(downloadReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer download.Body.Close()
+	if download.StatusCode != http.StatusOK {
+		t.Fatalf("申请下载地址失败，状态码 %d", download.StatusCode)
+	}
+	var link struct {
+		DownloadURL string `json:"download_url"`
+	}
+	if err := json.NewDecoder(download.Body).Decode(&link); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then: 从 MinIO 下载，读到的内容和上传时一样
+	getReq := minioRequest(t, http.MethodGet, link.DownloadURL, nil)
+	file, err := client.Do(getReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Body.Close()
+	if file.StatusCode != http.StatusOK {
+		t.Fatalf("下载文件失败，状态码 %d", file.StatusCode)
+	}
+	data, err := io.ReadAll(file.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != content {
+		t.Errorf("下载内容是 %q，期望 %q", data, content)
+	}
+}
+
+// minioRequest 从宿主机连接 MinIO，保留签名所用的 Host。
+func minioRequest(t *testing.T, method, signedURL string, body io.Reader) *http.Request {
+	t.Helper()
+	u, err := url.Parse(signedURL)
+	if err != nil || u.Hostname() != "minio" || u.Port() == "" {
+		t.Fatalf("%s 的预签名地址无效，期望指向 minio 容器", method)
+	}
+	signedHost := u.Host
+	u.Host = "127.0.0.1:9000"
+	req, err := http.NewRequest(method, u.String(), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = signedHost
+	return req
 }
