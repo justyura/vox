@@ -2,13 +2,10 @@ package worker
 
 import (
 	"context"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,31 +21,8 @@ import (
 func TestHandle_UploadSegments(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
-	var mu sync.Mutex
-	uploads := make(map[string][]string)
-	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == "/original" {
-			io.WriteString(w, "original audio")
-			return
-		}
-		if r.Method != http.MethodPut {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("读取上传内容失败: %v", err)
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		key := r.URL.RequestURI()
-		uploads[key] = append(uploads[key], string(body))
-	}))
-	defer storage.Close()
-
-	msg := TaskMessage{JobID: uuid.New(), InputURL: storage.URL + "/original", OutputURL: storage.URL + "/whole.wav", SegmentSeconds: 120}
+	storage := newFakeStorage(t, []byte("original audio"), "")
+	msg := storage.message(120)
 	tasks := &segmentTasks{baseURL: storage.URL}
 	nm := &segmentNormalizer{fakeNormalizer{dir: dir}}
 	worker := NewWorker(nm, reporter.New(tasks, "transcode"))
@@ -56,10 +30,10 @@ func TestHandle_UploadSegments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !sameList(tasks.completed, []string{msg.JobID.String()}) {
+	if !slices.Equal(tasks.completed, []string{msg.JobID.String()}) {
 		t.Errorf("期望仅确认当前父任务一次，收到 %v", tasks.completed)
 	}
-	if !sameList(tasks.statuses, []string{"processing"}) {
+	if !slices.Equal(tasks.statuses, []string{"processing"}) {
 		t.Errorf("切片上传不能触发整文件完成，实际状态 %v", tasks.statuses)
 	}
 	want := &taskpb.PrepareSegmentsRequest{
@@ -73,13 +47,14 @@ func TestHandle_UploadSegments(t *testing.T) {
 	if len(tasks.requests) != 1 || !proto.Equal(tasks.requests[0], want) {
 		t.Errorf("期望向 03 上报一次任务 ID 和三个切片的时间范围，实际收到 %v", tasks.requests)
 	}
-	mu.Lock()
-	defer mu.Unlock()
+	uploads := storage.uploads()
 	if len(uploads) != 3 {
 		t.Errorf("期望上传到三个切片地址，实际收到 %v", uploads)
 	}
 	for path, content := range map[string]string{
-		"/a?sig=one": "first wav", "/b?sig=two": "second wav", "/c?sig=three": "third wav",
+		"/a?sig=one":   "first wav",
+		"/b?sig=two":   "second wav",
+		"/c?sig=three": "third wav",
 	} {
 		if got := uploads[path]; len(got) != 1 || got[0] != content {
 			t.Errorf("%s 应只收到一次 %q，实际收到 %q", path, content, got)
@@ -158,35 +133,23 @@ func TestHandle_SegmentFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			t.Setenv("TMPDIR", dir)
-			var puts int
-			var mu sync.Mutex
-			storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodGet {
-					io.WriteString(w, "original")
-					return
-				}
-				mu.Lock()
-				defer mu.Unlock()
-				puts++
-				if r.URL.Path == "/b" {
-					w.WriteHeader(http.StatusInternalServerError)
-				}
-			}))
-			defer storage.Close()
+			storage := newFakeStorage(t, []byte("original"), "/b")
 			tasks := &segmentTasks{baseURL: storage.URL, duplicateIndex: tc.duplicateIndex}
 			worker := NewWorker(&segmentNormalizer{fakeNormalizer{dir: dir}}, reporter.New(tasks, "transcode"))
-			msg := TaskMessage{JobID: uuid.New(), InputURL: storage.URL, OutputURL: storage.URL + "/whole.wav", SegmentSeconds: 120}
+			msg := storage.message(120)
 			if err := worker.Handle(t.Context(), msg); err == nil {
 				t.Fatal("期望切片上传失败")
 			}
 			if len(tasks.completed) != 0 {
 				t.Error("上传失败不应确认切片")
 			}
-			if !sameList(tasks.statuses, []string{"processing", "failed"}) {
+			if !slices.Equal(tasks.statuses, []string{"processing", "failed"}) {
 				t.Errorf("状态上报错误: %v", tasks.statuses)
 			}
-			mu.Lock()
-			defer mu.Unlock()
+			puts := 0
+			for _, bodies := range storage.uploads() {
+				puts += len(bodies)
+			}
 			if puts != tc.wantPuts {
 				t.Errorf("收到 %d 次上传，期望 %d 次", puts, tc.wantPuts)
 			}
@@ -208,41 +171,38 @@ func TestHandle_SegmentAudioWithFFmpeg(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var mu sync.Mutex
-			uploaded := map[string]int{}
-			storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodGet {
-					w.Write(audio)
-					return
-				}
-				b, err := io.ReadAll(r.Body)
-				if err != nil || len(b) < 44 || string(b[:4]) != "RIFF" {
-					t.Error("未收到 WAV")
-					w.WriteHeader(400)
-					return
-				}
-				mu.Lock()
-				defer mu.Unlock()
-				uploaded[r.URL.Path]++
-			}))
-			defer storage.Close()
+			storage := newFakeStorage(t, audio, "")
 			tasks := &segmentTasks{baseURL: storage.URL}
 			worker := NewWorker(normalizer.New(), reporter.New(tasks, "transcode"))
-			msg := TaskMessage{JobID: uuid.New(), InputURL: storage.URL, OutputURL: storage.URL + "/whole.wav", SegmentSeconds: 10}
+			msg := storage.message(10)
 			if err := worker.Handle(t.Context(), msg); err != nil {
 				t.Fatal(err)
 			}
-			mu.Lock()
-			defer mu.Unlock()
+			uploaded := storage.uploads()
 			if len(uploaded) != tc.wantFiles {
-				t.Fatalf("上传文件不符合预期: %v", uploaded)
+				t.Fatalf("上传了 %d 个文件，期望 %d 个", len(uploaded), tc.wantFiles)
+			}
+			for path, bodies := range uploaded {
+				for _, body := range bodies {
+					if len(body) < 44 || body[:4] != "RIFF" {
+						t.Errorf("%s 未收到 WAV", path)
+					}
+				}
 			}
 			if tc.wantFiles == 1 {
-				if len(tasks.completed) != 0 || len(tasks.requests) != 0 || uploaded["/whole.wav"] != 1 || !sameList(tasks.statuses, []string{"processing", "completed"}) {
-					t.Fatal("短音频应走原流程")
+				if len(tasks.completed) != 0 || len(tasks.requests) != 0 {
+					t.Error("短音频不应调用切片接口")
 				}
-			} else if len(tasks.requests) != 1 || uploaded["/whole.wav"] != 0 || !sameList(tasks.statuses, []string{"processing"}) {
-				t.Fatal("长音频应只上传切片")
+				if len(uploaded["/whole.wav"]) != 1 || !slices.Equal(tasks.statuses, []string{"processing", "completed"}) {
+					t.Error("短音频应走原流程")
+				}
+				return
+			}
+			if len(tasks.requests) != 1 || len(uploaded["/whole.wav"]) != 0 {
+				t.Error("长音频应只上传切片")
+			}
+			if !slices.Equal(tasks.statuses, []string{"processing"}) {
+				t.Error("长音频不应上报整文件完成")
 			}
 		})
 	}

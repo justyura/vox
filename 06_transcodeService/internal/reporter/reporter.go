@@ -31,31 +31,46 @@ func (r *GRPCReporter) Report(ctx context.Context, jobID uuid.UUID, status strin
 	return err
 }
 
-// PrepareSegments 按切片编号整理上传地址，在上传第一个文件前检查整批响应。
+// PrepareSegments 向 03 申请每个切片的上传地址。
 func (r *GRPCReporter) PrepareSegments(ctx context.Context, jobID uuid.UUID, parts []normalizer.Segment) ([]string, error) {
-	req := &taskpb.PrepareSegmentsRequest{TaskId: jobID.String()}
+	req := &taskpb.PrepareSegmentsRequest{
+		TaskId:   jobID.String(),
+		Segments: make([]*taskpb.SegmentRange, len(parts)),
+	}
 	for i, part := range parts {
-		req.Segments = append(req.Segments, &taskpb.SegmentRange{Index: int32(i), StartMs: part.Start.Milliseconds(), EndMs: part.End.Milliseconds()})
+		req.Segments[i] = &taskpb.SegmentRange{
+			Index:   int32(i),
+			StartMs: part.Start.Milliseconds(),
+			EndMs:   part.End.Milliseconds(),
+		}
 	}
 	resp, err := r.c.PrepareSegments(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	if len(resp.GetSegments()) != len(parts) {
-		return nil, fmt.Errorf("got %d upload targets for %d segments", len(resp.GetSegments()), len(parts))
+	return orderedUploadURLs(resp.GetSegments(), len(parts))
+}
+
+// 03 返回的顺序可能与本地文件不同。先核对整批地址，再按切片编号上传。
+func orderedUploadURLs(targets []*taskpb.SegmentUpload, count int) ([]string, error) {
+	if len(targets) != count {
+		return nil, fmt.Errorf("got %d upload targets for %d segments", len(targets), count)
 	}
-	urls := make([]string, len(parts))
-	seen := make(map[string]bool, len(parts))
-	for _, target := range resp.Segments {
+	urls := make([]string, count)
+	seenFiles := make(map[string]bool, count)
+	for _, target := range targets {
 		i := int(target.GetIndex())
-		if i < 0 || i >= len(parts) || urls[i] != "" {
+		if i < 0 || i >= count || urls[i] != "" {
 			return nil, fmt.Errorf("invalid or duplicate segment index %d", i)
 		}
 		u, err := url.Parse(target.GetUploadUrl())
-		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || target.FileId == "" || seen[target.FileId] {
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 			return nil, fmt.Errorf("invalid upload target for segment %d", i)
 		}
-		seen[target.FileId] = true
+		if target.FileId == "" || seenFiles[target.FileId] {
+			return nil, fmt.Errorf("invalid upload target for segment %d", i)
+		}
+		seenFiles[target.FileId] = true
 		urls[i] = target.UploadUrl
 	}
 	return urls, nil

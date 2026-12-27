@@ -58,8 +58,10 @@ func (p *Postgres) PrepareSegments(ctx context.Context, taskID uuid.UUID, segmen
 			return ErrSegmentConflict
 		}
 
+		// 已有清单时只核对，不能让一次重试追加新的切片。
 		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM task_segments WHERE task_id=$1)`, taskID).Scan(&exists); err != nil {
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM task_segments WHERE task_id=$1)`, taskID).Scan(&exists)
+		if err != nil {
 			return err
 		}
 		if !exists {
@@ -67,36 +69,47 @@ func (p *Postgres) PrepareSegments(ctx context.Context, taskID uuid.UUID, segmen
 				return err
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT id, input_file_id, segment_index, start_ms, end_ms
-			FROM task_segments WHERE task_id=$1 ORDER BY segment_index`, taskID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var u model.SegmentUpload
-			var part model.Segment
-			if err := rows.Scan(&u.SegmentID, &u.FileID, &part.Index, &part.StartMS, &part.EndMS); err != nil {
-				return err
-			}
-			if len(uploads) >= len(segments) || part != segments[len(uploads)] {
-				return ErrSegmentConflict
-			}
-			u.Index = part.Index
-			uploads = append(uploads, u)
-		}
-		if rows.Err() != nil {
-			return rows.Err()
-		}
-		if len(uploads) != len(segments) {
-			return ErrSegmentConflict
-		}
-		return nil
+		uploads, err = matchSegmentUploads(ctx, tx, taskID, segments)
+		return err
 	})
 	if err != nil {
 		return uuid.Nil, nil, err
 	}
 	return owner, uploads, nil
+}
+
+// 按编号对照数据库中的时间范围，只返回与原方案一致的上传信息。
+func matchSegmentUploads(ctx context.Context, tx pgx.Tx, taskID uuid.UUID, segments []model.Segment) ([]model.SegmentUpload, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id, input_file_id, segment_index, start_ms, end_ms
+		FROM task_segments WHERE task_id=$1 ORDER BY segment_index`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	uploads := make([]model.SegmentUpload, 0, len(segments))
+	for rows.Next() {
+		var upload model.SegmentUpload
+		var stored model.Segment
+		err := rows.Scan(&upload.SegmentID, &upload.FileID, &stored.Index, &stored.StartMS, &stored.EndMS)
+		if err != nil {
+			return nil, err
+		}
+		i := len(uploads)
+		if i >= len(segments) || stored != segments[i] {
+			return nil, ErrSegmentConflict
+		}
+		upload.Index = stored.Index
+		uploads = append(uploads, upload)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(uploads) != len(segments) {
+		return nil, ErrSegmentConflict
+	}
+	return uploads, nil
 }
 
 func (p *Postgres) SegmentFileIDs(ctx context.Context, taskID uuid.UUID) ([]uuid.UUID, error) {

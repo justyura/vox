@@ -12,20 +12,8 @@ import (
 var ErrInvalidSegments = errors.New("invalid segment ranges")
 
 func (t *TaskServer) PrepareSegments(ctx context.Context, taskID uuid.UUID, segments []model.Segment) ([]model.SegmentUpload, error) {
-	if len(segments) == 0 || segments[0].StartMS != 0 {
-		return nil, ErrInvalidSegments
-	}
-	for i, part := range segments {
-		if part.Index != i || part.EndMS <= part.StartMS {
-			return nil, ErrInvalidSegments
-		}
-		// 相邻切片可重叠，但不能漏掉中间的音频。
-		if i > 0 {
-			prev := segments[i-1]
-			if part.StartMS < prev.StartMS || part.StartMS > prev.EndMS || part.EndMS < prev.EndMS {
-				return nil, ErrInvalidSegments
-			}
-		}
+	if err := validateSegments(segments); err != nil {
+		return nil, err
 	}
 	owner, uploads, err := t.st.PrepareSegments(ctx, taskID, segments)
 	if err != nil {
@@ -40,6 +28,29 @@ func (t *TaskServer) PrepareSegments(ctx context.Context, taskID uuid.UUID, segm
 		uploads[i].UploadURL = link
 	}
 	return uploads, nil
+}
+
+func validateSegments(segments []model.Segment) error {
+	if len(segments) == 0 || segments[0].StartMS != 0 {
+		return ErrInvalidSegments
+	}
+	for i, part := range segments {
+		if part.Index != i || part.EndMS <= part.StartMS {
+			return ErrInvalidSegments
+		}
+		if i == 0 {
+			continue
+		}
+		// 允许相邻切片重叠，但时间不能倒退，也不能漏掉中间的音频。
+		prev := segments[i-1]
+		if part.StartMS < prev.StartMS || part.EndMS < prev.EndMS {
+			return ErrInvalidSegments
+		}
+		if part.StartMS > prev.EndMS {
+			return ErrInvalidSegments
+		}
+	}
+	return nil
 }
 
 var ErrSegmentsNotReady = errors.New("task has no prepared segments or is not ready for confirmation")
@@ -74,8 +85,11 @@ func (t *TaskServer) CompleteSegments(ctx context.Context, taskID uuid.UUID) err
 		}
 	}
 	advanced, err := t.st.FinishSegmentUploads(ctx, taskID, files, time.Now())
-	if err != nil || advanced {
+	if err != nil {
 		return err
+	}
+	if advanced {
+		return nil
 	}
 	// 并发请求可能已完成同一次阶段切换。
 	current, err := t.st.Get(ctx, taskID)

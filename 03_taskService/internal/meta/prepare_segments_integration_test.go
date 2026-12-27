@@ -28,43 +28,12 @@ func TestPrepareSegments_Retry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	store := meta.NewTestPostgres(t, ctx)
-	parent := &model.Task{
-		TaskID: uuid.New(), UserID: uuid.New(), InputFileID: uuid.New(), OutputFileID: uuid.New(),
-		Type: "transcribe", Stage: "transcode", Status: model.StatusProcessing,
-	}
-	if err := store.Create(ctx, parent); err != nil {
-		t.Fatal(err)
-	}
+	parent := newTranscodingTask(t, ctx, store)
 	files := &uploadFiles{owner: parent.UserID.String(), names: make(map[string]string)}
 	tasks := newTaskClient(t, store, files)
-	req := &taskpb.PrepareSegmentsRequest{
-		TaskId: parent.TaskID.String(),
-		Segments: []*taskpb.SegmentRange{
-			{Index: 0, StartMs: 0, EndMs: 122000},
-			{Index: 1, StartMs: 118000, EndMs: 240000},
-		},
-	}
-	prepare := func() []*taskpb.SegmentUpload {
-		t.Helper()
-		resp, err := tasks.PrepareSegments(ctx, req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(resp.GetSegments()) != 2 {
-			t.Fatalf("期望返回两个切片，得到 %d 个", len(resp.GetSegments()))
-		}
-		for i, part := range resp.Segments {
-			if part.GetIndex() != int32(i) || part.GetSegmentId() == "" || part.GetFileId() == "" || part.GetUploadUrl() == "" {
-				t.Fatalf("切片 %d 编号错误或上传信息不完整", i)
-			}
-		}
-		if resp.Segments[0].SegmentId == resp.Segments[1].SegmentId || resp.Segments[0].FileId == resp.Segments[1].FileId {
-			t.Fatal("两个切片共用了子任务或文件")
-		}
-		return resp.Segments
-	}
-	first := prepare()
-	retry := prepare()
+
+	first := prepareTwoSegments(t, ctx, tasks, parent.TaskID)
+	retry := prepareTwoSegments(t, ctx, tasks, parent.TaskID)
 	for i, part := range first {
 		if retry[i].SegmentId != part.SegmentId || retry[i].FileId != part.FileId {
 			t.Errorf("切片 %d 重试后子任务 ID 或文件 ID 发生变化", i)
@@ -78,6 +47,7 @@ func TestPrepareSegments_Retry(t *testing.T) {
 	}
 
 	// 同一任务不能用新的时间范围覆盖已经申请过上传地址的切片。
+	req := twoSegments(parent.TaskID)
 	req.Segments[0].EndMs = 123000
 	if _, err := tasks.PrepareSegments(ctx, req); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("切点变化应返回 FailedPrecondition，得到 %v", err)
@@ -126,4 +96,57 @@ func newTaskClient(t *testing.T, store meta.Store, files filepb.FileManagerClien
 	}
 	t.Cleanup(func() { conn.Close() })
 	return taskpb.NewTaskManagerClient(conn)
+}
+
+func newTranscodingTask(t *testing.T, ctx context.Context, store meta.Store) *model.Task {
+	t.Helper()
+	parent := &model.Task{
+		TaskID:       uuid.New(),
+		UserID:       uuid.New(),
+		InputFileID:  uuid.New(),
+		OutputFileID: uuid.New(),
+		Type:         "transcribe",
+		Stage:        "transcode",
+		Status:       model.StatusProcessing,
+		Language:     "zh",
+	}
+	if err := store.Create(ctx, parent); err != nil {
+		t.Fatal(err)
+	}
+	return parent
+}
+
+// 两片之间保留 4 秒重叠，模拟连续说话时的切点。
+func twoSegments(id uuid.UUID) *taskpb.PrepareSegmentsRequest {
+	return &taskpb.PrepareSegmentsRequest{
+		TaskId: id.String(),
+		Segments: []*taskpb.SegmentRange{
+			{Index: 0, StartMs: 0, EndMs: 122000},
+			{Index: 1, StartMs: 118000, EndMs: 240000},
+		},
+	}
+}
+
+func prepareTwoSegments(t *testing.T, ctx context.Context, tasks taskpb.TaskManagerClient, id uuid.UUID) []*taskpb.SegmentUpload {
+	t.Helper()
+	resp, err := tasks.PrepareSegments(ctx, twoSegments(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := resp.GetSegments()
+	if len(parts) != 2 {
+		t.Fatalf("期望两个切片，得到 %d 个", len(parts))
+	}
+	for i, part := range parts {
+		if part.GetIndex() != int32(i) {
+			t.Fatalf("切片 %d 编号错误", i)
+		}
+		if part.GetSegmentId() == "" || part.GetFileId() == "" || part.GetUploadUrl() == "" {
+			t.Fatalf("切片 %d 上传信息不完整", i)
+		}
+	}
+	if parts[0].SegmentId == parts[1].SegmentId || parts[0].FileId == parts[1].FileId {
+		t.Fatal("两个切片共用了子任务或文件")
+	}
+	return parts
 }

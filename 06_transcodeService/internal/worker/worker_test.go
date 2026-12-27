@@ -3,10 +3,13 @@ package worker
 import (
 	"context"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -17,17 +20,10 @@ import (
 // Scenario: 一条正常的转码消息，从头处理到完成
 func TestHandle(t *testing.T) {
 	// Given: 一条转码消息；存储、转码器、上报都是假的
-	storage := &fakeStorage{}
-	srv := httptest.NewServer(storage)
-	defer srv.Close()
-
+	storage := newFakeStorage(t, []byte("original audio"), "")
 	nm := &fakeNormalizer{dir: t.TempDir()}
 	rp := &fakeReporter{}
-	msg := TaskMessage{
-		JobID:     uuid.New(),
-		InputURL:  srv.URL + "/original",
-		OutputURL: srv.URL + "/normalized",
-	}
+	msg := storage.message(0)
 
 	// When: worker 处理这条消息
 	if err := NewWorker(nm, rp).Handle(context.Background(), msg); err != nil {
@@ -35,14 +31,14 @@ func TestHandle(t *testing.T) {
 	}
 
 	// Then: 依次上报 processing、completed；转码器拿到的是下载下来的原文件；上传的是转码后的文件
-	if !sameList(rp.statuses, []string{"processing", "completed"}) {
+	if !slices.Equal(rp.statuses, []string{"processing", "completed"}) {
 		t.Errorf("上报 %v, 想要 [processing completed]", rp.statuses)
 	}
 	if nm.gotContent != "original audio" {
 		t.Errorf("转码器拿到的文件内容是 %q, 想要下载下来的 \"original audio\"", nm.gotContent)
 	}
-	if string(storage.uploaded) != "normalized wav" {
-		t.Errorf("上传内容是 %q, 想要转码后的 \"normalized wav\"", storage.uploaded)
+	if got := storage.uploads()["/whole.wav"]; !slices.Equal(got, []string{"normalized wav"}) {
+		t.Errorf("上传内容是 %q, 想要转码后的 \"normalized wav\"", got)
 	}
 }
 
@@ -51,9 +47,8 @@ func TestHandle_CleansTempFiles(t *testing.T) {
 	// Given: 临时文件都放在一个空文件夹里
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
-	srv := httptest.NewServer(&fakeStorage{})
-	defer srv.Close()
-	msg := TaskMessage{JobID: uuid.New(), InputURL: srv.URL, OutputURL: srv.URL}
+	storage := newFakeStorage(t, []byte("original audio"), "")
+	msg := storage.message(0)
 
 	// When: worker 处理一条消息
 	if err := NewWorker(&fakeNormalizer{dir: dir}, &fakeReporter{}).Handle(context.Background(), msg); err != nil {
@@ -71,10 +66,9 @@ func TestHandle_UploadFails(t *testing.T) {
 	// Given: 存储能下载，但上传会失败
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
-	srv := httptest.NewServer(&fakeStorage{uploadFails: true})
-	defer srv.Close()
+	storage := newFakeStorage(t, []byte("original audio"), "/whole.wav")
 	rp := &fakeReporter{}
-	msg := TaskMessage{JobID: uuid.New(), InputURL: srv.URL, OutputURL: srv.URL}
+	msg := storage.message(0)
 
 	// When: worker 处理一条消息
 	err := NewWorker(&fakeNormalizer{dir: dir}, rp).Handle(context.Background(), msg)
@@ -83,7 +77,7 @@ func TestHandle_UploadFails(t *testing.T) {
 	if err == nil {
 		t.Errorf("Handle: 没有报错, 想要上传失败的错误")
 	}
-	if !sameList(rp.statuses, []string{"processing", "failed"}) {
+	if !slices.Equal(rp.statuses, []string{"processing", "failed"}) {
 		t.Errorf("上报 %v, 想要 [processing failed]", rp.statuses)
 	}
 	if left := listDir(t, dir); len(left) != 0 {
@@ -138,33 +132,59 @@ func (f *fakeReporter) Report(ctx context.Context, jobID uuid.UUID, status strin
 	return nil
 }
 
-// fakeStorage：代替 OSS。GET 返回原文件，PUT 把收到的内容记下来。uploadFails 为 true 时 PUT 返回 500
+// 模拟 OSS，保留签名参数和同一路径的每次上传记录。
 type fakeStorage struct {
-	uploaded    []byte
-	uploadFails bool
+	URL    string
+	mu     sync.Mutex
+	bodies map[string][]string
 }
 
-func (s *fakeStorage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet {
-		w.Write([]byte("original audio"))
-		return
-	}
-	if s.uploadFails {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	s.uploaded, _ = io.ReadAll(r.Body)
-}
-
-// sameList 判断两个字符串列表是否完全一样（顺序也要一样）
-func sameList(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
+func newFakeStorage(t *testing.T, audio []byte, failPath string) *fakeStorage {
+	t.Helper()
+	storage := &fakeStorage{bodies: make(map[string][]string)}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/original" {
+			w.Write(audio)
+			return
 		}
+		if r.Method != http.MethodPut {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		// 小样本要比较完整内容，真实 WAV 只需检查前 44 字节。
+		body, err := io.ReadAll(io.LimitReader(r.Body, 44))
+		if err == nil {
+			_, err = io.Copy(io.Discard, r.Body)
+		}
+		if err != nil {
+			t.Errorf("读取上传内容失败: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		key := r.URL.RequestURI()
+		storage.mu.Lock()
+		storage.bodies[key] = append(storage.bodies[key], string(body))
+		storage.mu.Unlock()
+		if r.URL.Path == failPath {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	storage.URL = srv.URL
+	return storage
+}
+
+func (s *fakeStorage) message(seconds int32) TaskMessage {
+	return TaskMessage{
+		JobID:          uuid.New(),
+		InputURL:       s.URL + "/original",
+		OutputURL:      s.URL + "/whole.wav",
+		SegmentSeconds: seconds,
 	}
-	return true
+}
+
+func (s *fakeStorage) uploads() map[string][]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.bodies)
 }

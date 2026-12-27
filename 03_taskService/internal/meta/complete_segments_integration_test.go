@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	filepb "github.com/justyura/vox/02_fileService/proto"
 	"github.com/justyura/vox/03_taskService/internal/meta"
 	"github.com/justyura/vox/03_taskService/internal/model"
@@ -22,90 +21,66 @@ func TestCompleteSegments(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	store := meta.NewTestPostgres(t, ctx)
-	for _, tc := range []struct {
-		name      string
-		missing   bool
-		wantCode  codes.Code
-		wantStage string
-	}{
-		{"缺一片时保留转码阶段", true, codes.FailedPrecondition, "transcode"},
-		{"全部确认后进入转写阶段", false, codes.OK, "transcribe-long"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			parent := &model.Task{
-				TaskID: uuid.New(), UserID: uuid.New(), InputFileID: uuid.New(), OutputFileID: uuid.New(),
-				Type: "transcribe", Stage: "transcode", Status: model.StatusProcessing,
-			}
-			if err := store.Create(ctx, parent); err != nil {
-				t.Fatal(err)
-			}
-			files := &segmentFiles{
-				uploadFiles: uploadFiles{owner: parent.UserID.String(), names: make(map[string]string)},
-				confirmed:   make(map[string]bool),
-			}
-			tasks := newTaskClient(t, store, files)
-			id := parent.TaskID.String()
-			confirm := &taskpb.CompleteSegmentsRequest{TaskId: id}
-			if _, err := tasks.CompleteSegments(ctx, confirm); status.Code(err) != codes.FailedPrecondition {
-				t.Fatalf("没有切片时不应推进父任务，得到 %v", err)
-			}
-			prepared, err := tasks.PrepareSegments(ctx, &taskpb.PrepareSegmentsRequest{
-				TaskId: id,
-				Segments: []*taskpb.SegmentRange{
-					{Index: 0, StartMs: 0, EndMs: 122000},
-					{Index: 1, StartMs: 118000, EndMs: 240000},
-				},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(prepared.Segments) != 2 {
-				t.Fatalf("期望准备两个切片，得到 %d 个", len(prepared.Segments))
-			}
-			if tc.missing {
-				files.missing = prepared.Segments[1].FileId
-			}
 
-			_, err = tasks.CompleteSegments(ctx, confirm)
-			if status.Code(err) != tc.wantCode {
-				t.Fatalf("期望 %s，得到 %v", tc.wantCode, err)
+	t.Run("缺一片时保留转码阶段，补传后进入转写", func(t *testing.T) {
+		parent := newTranscodingTask(t, ctx, store)
+		files := newSegmentFiles(parent)
+		tasks := newTaskClient(t, store, files)
+		req := &taskpb.CompleteSegmentsRequest{TaskId: parent.TaskID.String()}
+		_, err := tasks.CompleteSegments(ctx, req)
+		if status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("没有切片时不应推进父任务，得到 %v", err)
+		}
+
+		parts := prepareTwoSegments(t, ctx, tasks, parent.TaskID)
+		files.missing = parts[1].FileId
+		_, err = tasks.CompleteSegments(ctx, req)
+		if status.Code(err) != codes.FailedPrecondition || !files.checkedMissing {
+			t.Fatalf("应向 02 核实缺失的切片并拒绝确认，得到 %v", err)
+		}
+		checkTaskStage(t, ctx, store, parent, "transcode", model.StatusProcessing)
+		files.missing = "" // 模拟 06 补传成功
+		if _, err := tasks.CompleteSegments(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		checkTaskStage(t, ctx, store, parent, "transcribe-long", model.StatusPending)
+	})
+
+	t.Run("全部确认后重复请求不会再次确认文件", func(t *testing.T) {
+		parent := newTranscodingTask(t, ctx, store)
+		files := newSegmentFiles(parent)
+		tasks := newTaskClient(t, store, files)
+		req := &taskpb.CompleteSegmentsRequest{TaskId: parent.TaskID.String()}
+		parts := prepareTwoSegments(t, ctx, tasks, parent.TaskID)
+		if _, err := tasks.CompleteSegments(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		checkTaskStage(t, ctx, store, parent, "transcribe-long", model.StatusPending)
+		for _, part := range parts {
+			if !files.confirmed[part.FileId] {
+				t.Errorf("切片 %d 未经 02 确认", part.Index)
 			}
-			got, err := store.Get(ctx, parent.TaskID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.Stage != tc.wantStage || !got.Active() {
-				t.Errorf("期望父任务仍在执行，阶段为 %s，实际 %s/%s", tc.wantStage, got.Stage, got.Status)
-			}
-			if tc.missing {
-				if !files.checkedMissing {
-					t.Error("没有向 02 核实缺失的切片")
-				}
-				files.missing = ""
-				if _, err := tasks.CompleteSegments(ctx, confirm); err != nil {
-					t.Fatalf("补传后重试失败: %v", err)
-				}
-			}
-			got, err = store.Get(ctx, parent.TaskID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.Stage != "transcribe-long" || got.Status != model.StatusPending {
-				t.Fatalf("确认后应等待派发，实际为 %s/%s", got.Stage, got.Status)
-			}
-			calls := files.callsToComplete
-			if _, err := tasks.CompleteSegments(ctx, confirm); err != nil {
-				t.Fatalf("重复确认失败: %v", err)
-			}
-			if files.callsToComplete != calls {
-				t.Error("已推进的父任务不应再次确认文件")
-			}
-			for _, part := range prepared.Segments {
-				if !files.confirmed[part.FileId] {
-					t.Errorf("切片 %d 未经 02 确认", part.Index)
-				}
-			}
-		})
+		}
+
+		// 06 重试时，03 不应再向 02 确认文件。
+		calls := files.callsToComplete
+		if _, err := tasks.CompleteSegments(ctx, req); err != nil {
+			t.Fatalf("重复确认失败: %v", err)
+		}
+		if files.callsToComplete != calls {
+			t.Error("重复确认了文件")
+		}
+	})
+}
+
+func checkTaskStage(t *testing.T, ctx context.Context, store meta.Store, parent *model.Task, stage, state string) {
+	t.Helper()
+	got, err := store.Get(ctx, parent.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Stage != stage || got.Status != state {
+		t.Fatalf("期望 %s/%s，实际为 %s/%s", stage, state, got.Stage, got.Status)
 	}
 }
 
@@ -115,6 +90,13 @@ type segmentFiles struct {
 	checkedMissing  bool
 	callsToComplete int
 	confirmed       map[string]bool
+}
+
+func newSegmentFiles(parent *model.Task) *segmentFiles {
+	return &segmentFiles{
+		uploadFiles: uploadFiles{owner: parent.UserID.String(), names: make(map[string]string)},
+		confirmed:   make(map[string]bool),
+	}
 }
 
 func (f *segmentFiles) CompleteUpload(_ context.Context, req *filepb.CompleteUploadRequest, _ ...grpc.CallOption) (*filepb.CompleteUploadReply, error) {
