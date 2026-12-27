@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -63,44 +64,8 @@ func requestUpload(t *testing.T, client *http.Client, token, filename string) (f
 func TestUploadAndDownload(t *testing.T) {
 	client := &http.Client{Timeout: 5 * time.Second}
 	_, token := signupAndLogin(t, client)
-	fileID, uploadURL := requestUpload(t, client, token, "talk.mp3")
-
-	// When: 把文件内容直接传到 MinIO
-	const content = "not really an mp3"
-	putReq := minioRequest(t, http.MethodPut, uploadURL, strings.NewReader(content))
-	resp, err := client.Do(putReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		t.Fatalf("上传到存储失败，状态码 %d", resp.StatusCode)
-	}
-
-	// When: 文件传到存储后，通知 API 上传完成
-	confirmReq, err := http.NewRequest(http.MethodPost, api+"/files/"+fileID+"/complete", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	confirmReq.Header.Set("Authorization", "Bearer "+token)
-	confirmed, err := client.Do(confirmReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer confirmed.Body.Close()
-	if confirmed.StatusCode != http.StatusOK {
-		t.Fatalf("确认上传失败，状态码 %d", confirmed.StatusCode)
-	}
-	var confirmation struct {
-		Size int64 `json:"size"`
-	}
-	if err := json.NewDecoder(confirmed.Body).Decode(&confirmation); err != nil {
-		t.Fatal(err)
-	}
-	if confirmation.Size != int64(len(content)) {
-		t.Errorf("确认返回的大小是 %d 字节，期望 %d", confirmation.Size, len(content))
-	}
+	content := []byte("not really an mp3")
+	fileID := uploadAndConfirm(t, client, token, "talk.mp3", content)
 
 	// Then: 文件列表中，这个文件的状态是 ready
 	listReq, err := http.NewRequest(http.MethodGet, api+"/listfiles", nil)
@@ -171,9 +136,51 @@ func TestUploadAndDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != content {
+	if !bytes.Equal(data, content) {
 		t.Errorf("下载内容是 %q，期望 %q", data, content)
 	}
+}
+
+// uploadAndConfirm 申请上传地址、直传内容、确认上传，返回文件 ID。
+func uploadAndConfirm(t *testing.T, client *http.Client, token, filename string, content []byte) string {
+	t.Helper()
+	fileID, uploadURL := requestUpload(t, client, token, filename)
+
+	// 把文件内容直接传到 MinIO
+	putReq := minioRequest(t, http.MethodPut, uploadURL, bytes.NewReader(content))
+	resp, err := client.Do(putReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		t.Fatalf("上传到存储失败，状态码 %d", resp.StatusCode)
+	}
+
+	// 文件传到存储后，通知 API 上传完成
+	confirmReq, err := http.NewRequest(http.MethodPost, api+"/files/"+fileID+"/complete", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmReq.Header.Set("Authorization", "Bearer "+token)
+	confirmed, err := client.Do(confirmReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer confirmed.Body.Close()
+	if confirmed.StatusCode != http.StatusOK {
+		t.Fatalf("确认上传失败，状态码 %d", confirmed.StatusCode)
+	}
+	var confirmation struct {
+		Size int64 `json:"size"`
+	}
+	if err := json.NewDecoder(confirmed.Body).Decode(&confirmation); err != nil {
+		t.Fatal(err)
+	}
+	if confirmation.Size != int64(len(content)) {
+		t.Errorf("确认返回的大小是 %d 字节，期望 %d", confirmation.Size, len(content))
+	}
+	return fileID
 }
 
 // minioRequest 从宿主机连接 MinIO，保留签名所用的 Host。
