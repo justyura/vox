@@ -22,7 +22,7 @@ import (
 func TestPostgres_CreateSegmentsIdempotent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	store := newTestPostgres(t, ctx)
+	store := NewTestPostgres(t, ctx)
 	taskID, segments := newSegmentBatch(t, ctx, store)
 
 	createAndRead := func() []uuid.UUID {
@@ -44,7 +44,7 @@ func TestPostgres_CreateSegmentsIdempotent(t *testing.T) {
 func TestPostgres_CreateSegmentsConcurrent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	store := newTestPostgres(t, ctx)
+	store := NewTestPostgres(t, ctx)
 	taskID, segments := newSegmentBatch(t, ctx, store)
 
 	const requests = 10
@@ -123,12 +123,12 @@ func checkSegments(t *testing.T, ctx context.Context, store *Postgres, taskID uu
 	return ids
 }
 
-// TEST_DATABASE_URL 指向测试用 PostgreSQL。每次只在独立 schema 中执行迁移和测试。
-func newTestPostgres(t *testing.T, ctx context.Context) *Postgres {
+// 默认用临时 Docker 容器，也可以通过 TEST_DATABASE_URL 指定测试库。每次使用独立 schema。
+func NewTestPostgres(t *testing.T, ctx context.Context) *Postgres {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
-		t.Fatal("请先设置 TEST_DATABASE_URL")
+		url = temporaryPostgres(t, ctx)
 	}
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
