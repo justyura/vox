@@ -12,7 +12,7 @@ import (
 )
 
 // SignUp handles user registration by creating a new user in the database and generating a JWT token for authentication.
-func SignUp(store meta.Store, jwtsecret string) gin.HandlerFunc {
+func SignUp(store meta.Store, jwtSecret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		email := strings.ToLower(strings.TrimSpace(c.PostForm("email")))
 		password := c.PostForm("password")
@@ -43,7 +43,7 @@ func SignUp(store meta.Store, jwtsecret string) gin.HandlerFunc {
 			c.JSON(500, gin.H{"error": "internal error"})
 			return
 		}
-		jwt, err := auth.CreateJWT(m.ID.String(), m.Email, jwtsecret)
+		jwt, err := auth.CreateJWT(m.ID.String(), m.Email, jwtSecret)
 		if err != nil {
 			c.JSON(500, gin.H{"error": "internal error"})
 			return
@@ -53,7 +53,7 @@ func SignUp(store meta.Store, jwtsecret string) gin.HandlerFunc {
 }
 
 // Login handles user authentication by verifying the provided email and password against the stored credentials in the database, and generates a JWT token if the authentication is successful.
-func Login(store meta.Store, jwtsecret string) gin.HandlerFunc {
+func Login(store meta.Store, jwtSecret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		email := strings.ToLower(strings.TrimSpace(c.PostForm("email")))
 		password := c.PostForm("password")
@@ -78,7 +78,7 @@ func Login(store meta.Store, jwtsecret string) gin.HandlerFunc {
 			return
 		}
 
-		jwt, err := auth.CreateJWT(user.ID.String(), user.Email, jwtsecret)
+		jwt, err := auth.CreateJWT(user.ID.String(), user.Email, jwtSecret)
 		if err != nil {
 			c.JSON(500, gin.H{"error": "internal error"})
 			return
@@ -90,29 +90,29 @@ func Login(store meta.Store, jwtsecret string) gin.HandlerFunc {
 
 func Whoami() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		userid := ctx.MustGet("user_id")
-		useremail := ctx.MustGet("user_email")
-		ctx.JSON(200, gin.H{"user_id": userid, "email": useremail})
+		userID := ctx.MustGet("user_id")
+		userEmail := ctx.MustGet("user_email")
+		ctx.JSON(200, gin.H{"user_id": userID, "email": userEmail})
 	}
 }
 
-func Auth(jwtsecret string) gin.HandlerFunc {
+func Auth(jwtSecret string) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		authHeader := ctx.GetHeader("Authorization")
 		tokenString := strings.TrimPrefix(authHeader, "Bearer ")
 
-		userid, useremail, err := auth.ValidateJWT(tokenString, jwtsecret)
+		userID, userEmail, err := auth.ValidateJWT(tokenString, jwtSecret)
 		if err != nil {
 			ctx.AbortWithStatusJSON(401, gin.H{"error": "invalid token"})
 			return
 		}
-		if userid == "" || useremail == "" {
+		if userID == "" || userEmail == "" {
 			ctx.AbortWithStatusJSON(401, gin.H{"error": "invalid token"})
 			return
 		}
 
-		ctx.Set("user_id", userid)
-		ctx.Set("user_email", useremail)
+		ctx.Set("user_id", userID)
+		ctx.Set("user_email", userEmail)
 		ctx.Next()
 	}
 }

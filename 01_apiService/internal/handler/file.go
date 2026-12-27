@@ -13,9 +13,7 @@ func Upload(client filepb.FileManagerClient) gin.HandlerFunc {
 		userID := c.MustGet("user_id").(string)
 		filename := c.PostForm("filename")
 		if filename == "" {
-			c.JSON(400, gin.H{
-				"error": "filename required",
-			})
+			c.JSON(400, gin.H{"error": "filename required"})
 			return
 		}
 		reply, err := client.Upload(c.Request.Context(), &filepb.UploadRequest{
@@ -23,9 +21,7 @@ func Upload(client filepb.FileManagerClient) gin.HandlerFunc {
 			Filename: filename,
 		})
 		if err != nil {
-			c.JSON(500, gin.H{
-				"error": "upload failed",
-			})
+			c.JSON(500, gin.H{"error": "upload failed"})
 			return
 		}
 		c.JSON(200, gin.H{"upload_url": reply.UploadUrl, "file_id": reply.FileId})
@@ -34,17 +30,15 @@ func Upload(client filepb.FileManagerClient) gin.HandlerFunc {
 
 func CompleteUpload(client filepb.FileManagerClient) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		fileid := c.Param("fileid")
-		if fileid == "" {
-			c.JSON(400, gin.H{
-				"error": "fileid required",
-			})
+		fileID := c.Param("fileid")
+		if fileID == "" {
+			c.JSON(400, gin.H{"error": "fileid required"})
 			return
 		}
 		userID := c.MustGet("user_id").(string)
 
 		reply, err := client.CompleteUpload(c.Request.Context(), &filepb.CompleteUploadRequest{
-			FileId: fileid,
+			FileId: fileID,
 			UserId: userID,
 		})
 		if err != nil {
@@ -66,32 +60,25 @@ func CompleteUpload(client filepb.FileManagerClient) gin.HandlerFunc {
 
 func Download(client filepb.FileManagerClient) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		fileid := c.Param("fileid")
-		if fileid == "" {
-			c.JSON(400, gin.H{
-				"error": "fileid required",
-			})
+		fileID := c.Param("fileid")
+		if fileID == "" {
+			c.JSON(400, gin.H{"error": "fileid required"})
 			return
 		}
-		userid := c.MustGet("user_id").(string)
+		userID := c.MustGet("user_id").(string)
 		reply, err := client.Download(c.Request.Context(), &filepb.DownloadRequest{
-			UserId: userid,
-			FileId: fileid,
+			UserId: userID,
+			FileId: fileID,
 		})
 		if err != nil {
-			if status.Code(err) == codes.InvalidArgument {
+			switch status.Code(err) {
+			case codes.InvalidArgument:
 				c.JSON(400, gin.H{"error": "invalid file_id"})
-				return
+			case codes.NotFound:
+				c.JSON(404, gin.H{"error": "file not found"})
+			default:
+				c.JSON(500, gin.H{"error": "download failed"})
 			}
-			if status.Code(err) == codes.NotFound {
-				c.JSON(404, gin.H{
-					"error": "file not found",
-				})
-				return
-			}
-			c.JSON(500, gin.H{
-				"error": "download failed",
-			})
 			return
 		}
 		c.JSON(200, gin.H{"download_url": reply.DownloadUrl})
@@ -100,14 +87,12 @@ func Download(client filepb.FileManagerClient) gin.HandlerFunc {
 
 func ListFiles(client filepb.FileManagerClient) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		userid := ctx.MustGet("user_id").(string)
+		userID := ctx.MustGet("user_id").(string)
 		reply, err := client.ListFiles(ctx.Request.Context(), &filepb.ListFilesRequest{
-			UserId: userid,
+			UserId: userID,
 		})
 		if err != nil {
-			ctx.JSON(500, gin.H{
-				"error": "files list failed",
-			})
+			ctx.JSON(500, gin.H{"error": "files list failed"})
 			return
 		}
 		ctx.JSON(200, gin.H{"files": reply.Files})
@@ -119,20 +104,19 @@ func DeleteFile(files filepb.FileManagerClient, tasks taskpb.TaskManagerClient) 
 		userID := c.MustGet("user_id").(string)
 		fileID := c.Param("fileid")
 
-		// tasks and their outputs first, then the file itself
+		// 先删除任务及其输出文件，再删除原文件；有任务正在处理时保留原文件。
 		if _, err := tasks.DeleteTasksByInput(c, &taskpb.DeleteTasksByInputRequest{
 			UserId:      userID,
 			InputFileId: fileID,
 		}); err != nil {
-			if status.Code(err) == codes.InvalidArgument {
+			switch status.Code(err) {
+			case codes.InvalidArgument:
 				c.JSON(400, gin.H{"error": "invalid file_id"})
-				return
-			}
-			if status.Code(err) == codes.FailedPrecondition {
+			case codes.FailedPrecondition:
 				c.JSON(409, gin.H{"error": "这个文件还有任务在处理，完成后再删除"})
-				return
+			default:
+				c.JSON(500, gin.H{"error": "delete tasks failed"})
 			}
-			c.JSON(500, gin.H{"error": "delete tasks failed"})
 			return
 		}
 
@@ -140,15 +124,14 @@ func DeleteFile(files filepb.FileManagerClient, tasks taskpb.TaskManagerClient) 
 			UserId: userID,
 			FileId: fileID,
 		}); err != nil {
-			if status.Code(err) == codes.InvalidArgument {
+			switch status.Code(err) {
+			case codes.InvalidArgument:
 				c.JSON(400, gin.H{"error": "invalid file_id"})
-				return
-			}
-			if status.Code(err) == codes.NotFound {
+			case codes.NotFound:
 				c.JSON(404, gin.H{"error": "file not found"})
-				return
+			default:
+				c.JSON(500, gin.H{"error": "delete file failed"})
 			}
-			c.JSON(500, gin.H{"error": "delete file failed"})
 			return
 		}
 		c.Status(204)

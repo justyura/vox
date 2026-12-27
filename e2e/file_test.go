@@ -68,15 +68,7 @@ func TestUploadAndDownload(t *testing.T) {
 	fileID := uploadAndConfirm(t, client, token, "talk.mp3", content)
 
 	// Then: 文件列表中，这个文件的状态是 ready
-	listReq, err := http.NewRequest(http.MethodGet, api+"/listfiles", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listReq.Header.Set("Authorization", "Bearer "+token)
-	list, err := client.Do(listReq)
-	if err != nil {
-		t.Fatal(err)
-	}
+	list := getWithToken(t, client, token, "/listfiles")
 	defer list.Body.Close()
 	if list.StatusCode != http.StatusOK {
 		t.Fatalf("查询文件列表失败，状态码 %d", list.StatusCode)
@@ -122,15 +114,7 @@ func TestOtherUserCannotDownloadFile(t *testing.T) {
 	}
 
 	// When: 用户 B 请求同一个文件的下载地址
-	req, err := http.NewRequest(http.MethodGet, api+"/download/"+fileID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer "+otherToken)
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp := getWithToken(t, client, otherToken, "/download/"+fileID)
 	defer resp.Body.Close()
 
 	// Then: API 对用户 B 返回 404
@@ -142,15 +126,7 @@ func TestOtherUserCannotDownloadFile(t *testing.T) {
 // downloadFile 向 API 申请下载地址，再从 MinIO 读取文件内容。
 func downloadFile(t *testing.T, client *http.Client, token, fileID string) []byte {
 	t.Helper()
-	downloadReq, err := http.NewRequest(http.MethodGet, api+"/download/"+fileID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	downloadReq.Header.Set("Authorization", "Bearer "+token)
-	download, err := client.Do(downloadReq)
-	if err != nil {
-		t.Fatal(err)
-	}
+	download := getWithToken(t, client, token, "/download/"+fileID)
 	defer download.Body.Close()
 	if download.StatusCode != http.StatusOK {
 		t.Fatalf("申请下载地址失败，状态码 %d", download.StatusCode)

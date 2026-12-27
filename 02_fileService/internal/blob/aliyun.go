@@ -34,10 +34,10 @@ func NewAliyunClient(region, endpoint, accessKeyID, accessKeySecret, bucket stri
 	}, nil
 }
 
-func (ac *AliyunClient) Download(ctx context.Context, fileid string) (string, error) {
+func (ac *AliyunClient) Download(ctx context.Context, fileID string) (string, error) {
 	res, err := ac.api.Presign(ctx, &oss.GetObjectRequest{
 		Bucket: oss.Ptr(ac.bucket),
-		Key:    oss.Ptr(fileid),
+		Key:    oss.Ptr(fileID),
 	}, oss.PresignExpires(ac.ttl))
 	if err != nil {
 		return "", err

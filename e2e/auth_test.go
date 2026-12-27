@@ -73,15 +73,7 @@ func TestSignupAndLogin(t *testing.T) {
 	email, token := signupAndLogin(t, client)
 
 	// When: 请求当前用户的信息
-	req, err := http.NewRequest(http.MethodGet, api+"/whoami", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	who, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	who := getWithToken(t, client, token, "/whoami")
 	defer who.Body.Close()
 	if who.StatusCode != http.StatusOK {
 		t.Fatalf("查询当前用户失败，状态码 %d", who.StatusCode)
@@ -110,4 +102,18 @@ func TestWhoamiWithoutToken(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("不带 token 请求 /whoami，得到 %d，期望 401", resp.StatusCode)
 	}
+}
+
+func getWithToken(t *testing.T, client *http.Client, token, path string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, api+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
 }

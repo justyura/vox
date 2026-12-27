@@ -34,8 +34,8 @@ func NewMinioClient(endpoint, accessKey, secretAccessKey, bucket string, ttl tim
 	}, nil
 }
 
-func (mc *MinioClient) Download(ctx context.Context, fileid string) (string, error) {
-	if url, err := mc.api.PresignedGetObject(ctx, mc.bucket, fileid, mc.ttl, nil); err != nil {
+func (mc *MinioClient) Download(ctx context.Context, fileID string) (string, error) {
+	if url, err := mc.api.PresignedGetObject(ctx, mc.bucket, fileID, mc.ttl, nil); err != nil {
 		return "", err
 	} else {
 		return url.String(), nil

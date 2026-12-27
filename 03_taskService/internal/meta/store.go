@@ -14,7 +14,7 @@ type Store interface {
 	PrepareSegments(ctx context.Context, taskID uuid.UUID, segments []model.Segment) (uuid.UUID, []model.SegmentUpload, error)
 	Create(ctx context.Context, t *model.Task) error
 	List(ctx context.Context, user uuid.UUID) ([]model.Task, error)
-	Get(ctx context.Context, taskid uuid.UUID) (model.Task, error)
+	Get(ctx context.Context, taskID uuid.UUID) (model.Task, error)
 	UpdateStatus(ctx context.Context, taskID uuid.UUID, stage, status string, at time.Time) error
 	Advance(ctx context.Context, taskID uuid.UUID, fromStage, toStage string, outputFileID uuid.UUID, completedAt, dispatchedAt time.Time) (bool, error)
 	ListByInput(ctx context.Context, userID, inputFileID uuid.UUID) ([]model.Task, error)

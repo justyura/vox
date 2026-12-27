@@ -51,8 +51,8 @@ func (fs *FileServer) PrepareSegmentUpload(ctx context.Context, owner, fileID uu
 
 var ErrUploadIncomplete = errors.New("upload not completed")
 
-func (fs *FileServer) CompleteUpload(ctx context.Context, user, fileid uuid.UUID) (int64, error) {
-	f, err := fs.store.Get(ctx, fileid)
+func (fs *FileServer) CompleteUpload(ctx context.Context, user, fileID uuid.UUID) (int64, error) {
+	f, err := fs.store.Get(ctx, fileID)
 	if err != nil {
 		return 0, err
 	}
@@ -60,7 +60,7 @@ func (fs *FileServer) CompleteUpload(ctx context.Context, user, fileid uuid.UUID
 		return 0, model.ErrNotFound
 	}
 
-	size, err := fs.oss.Stat(ctx, fileid.String())
+	size, err := fs.oss.Stat(ctx, fileID.String())
 	if err != nil {
 		if errors.Is(err, model.ErrNotFound) {
 			return 0, ErrUploadIncomplete
@@ -68,29 +68,29 @@ func (fs *FileServer) CompleteUpload(ctx context.Context, user, fileid uuid.UUID
 		return 0, fmt.Errorf("verify upload: %w", err)
 	}
 
-	if err := fs.store.MarkReady(ctx, fileid.String(), size); err != nil {
+	if err := fs.store.MarkReady(ctx, fileID.String(), size); err != nil {
 		return 0, err
 	}
 	return size, nil
 }
 
-func (fs *FileServer) Listfiles(ctx context.Context, owner uuid.UUID) ([]model.File, error) {
+func (fs *FileServer) ListFiles(ctx context.Context, owner uuid.UUID) ([]model.File, error) {
 	return fs.store.List(ctx, owner)
 }
 
-func (fs *FileServer) Download(ctx context.Context, user, fileid uuid.UUID) (string, error) {
-	f, err := fs.store.Get(ctx, fileid)
+func (fs *FileServer) Download(ctx context.Context, user, fileID uuid.UUID) (string, error) {
+	f, err := fs.store.Get(ctx, fileID)
 	if err != nil {
 		return "", err
 	}
 	if !f.CanAccess(user) {
 		return "", model.ErrNotFound
 	}
-	return fs.oss.Download(ctx, fileid.String())
+	return fs.oss.Download(ctx, fileID.String())
 }
 
-func (fs *FileServer) Delete(ctx context.Context, user, fileid uuid.UUID) error {
-	f, err := fs.store.Get(ctx, fileid)
+func (fs *FileServer) Delete(ctx context.Context, user, fileID uuid.UUID) error {
+	f, err := fs.store.Get(ctx, fileID)
 	if err != nil {
 		return err
 	}
@@ -98,8 +98,8 @@ func (fs *FileServer) Delete(ctx context.Context, user, fileid uuid.UUID) error 
 		return model.ErrNotFound
 	}
 	// object first: if deleting the record then fails, a retry still finds it and finishes the job
-	if err := fs.oss.Delete(ctx, fileid.String()); err != nil {
+	if err := fs.oss.Delete(ctx, fileID.String()); err != nil {
 		return fmt.Errorf("delete object: %w", err)
 	}
-	return fs.store.Delete(ctx, fileid)
+	return fs.store.Delete(ctx, fileID)
 }

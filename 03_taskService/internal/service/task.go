@@ -59,12 +59,12 @@ func (t *TaskServer) CreateTask(ctx context.Context, userID, inputFileID uuid.UU
 	return taskID, nil
 }
 
-func (t *TaskServer) ListTasks(ctx context.Context, userid uuid.UUID) ([]model.Task, error) {
-	return t.st.List(ctx, userid)
+func (t *TaskServer) ListTasks(ctx context.Context, userID uuid.UUID) ([]model.Task, error) {
+	return t.st.List(ctx, userID)
 }
 
-func (t *TaskServer) GetTask(ctx context.Context, taskid uuid.UUID) (model.Task, error) {
-	return t.st.Get(ctx, taskid)
+func (t *TaskServer) GetTask(ctx context.Context, taskID uuid.UUID) (model.Task, error) {
+	return t.st.Get(ctx, taskID)
 }
 
 func (t *TaskServer) ReportStage(ctx context.Context, jobID uuid.UUID, reportedStage, status string) error {

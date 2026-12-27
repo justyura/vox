@@ -32,17 +32,14 @@ func CreateTask(client taskpb.TaskManagerClient) gin.HandlerFunc {
 			Language:    req.Language,
 		})
 		if err != nil {
-			if status.Code(err) == codes.InvalidArgument {
+			switch status.Code(err) {
+			case codes.InvalidArgument:
 				c.JSON(400, gin.H{"error": status.Convert(err).Message()})
-				return
-			}
-			if status.Code(err) == codes.NotFound {
+			case codes.NotFound:
 				c.JSON(404, gin.H{"error": "file not found"})
-				return
+			default:
+				c.JSON(500, gin.H{"error": "create task failed"})
 			}
-			c.JSON(500, gin.H{
-				"error": "create task failed",
-			})
 			return
 		}
 		c.JSON(200, gin.H{"task_id": reply.TaskId})
@@ -52,35 +49,28 @@ func CreateTask(client taskpb.TaskManagerClient) gin.HandlerFunc {
 func GetTask(client taskpb.TaskManagerClient) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.MustGet("user_id").(string)
-		taskid := c.Param("taskid")
-		if taskid == "" {
-			c.JSON(400, gin.H{
-				"error": "taskid required",
-			})
+		taskID := c.Param("taskid")
+		if taskID == "" {
+			c.JSON(400, gin.H{"error": "taskid required"})
 			return
 		}
 
 		reply, err := client.GetTask(c.Request.Context(), &taskpb.GetTaskRequest{
-			TaskId: taskid,
+			TaskId: taskID,
 		})
 		if err != nil {
-			if status.Code(err) == codes.InvalidArgument {
+			switch status.Code(err) {
+			case codes.InvalidArgument:
 				c.JSON(400, gin.H{"error": "invalid task_id"})
-				return
-			}
-			if status.Code(err) == codes.NotFound {
+			case codes.NotFound:
 				c.JSON(404, gin.H{"error": "task not found"})
-				return
+			default:
+				c.JSON(500, gin.H{"error": "query task failed"})
 			}
-			c.JSON(500, gin.H{
-				"error": "query task failed",
-			})
 			return
 		}
 		if reply.Task.UserId != userID {
-			c.JSON(404, gin.H{
-				"error": "task not found",
-			})
+			c.JSON(404, gin.H{"error": "task not found"})
 			return
 		}
 		c.JSON(200, gin.H{"task": reply.Task})
@@ -89,14 +79,12 @@ func GetTask(client taskpb.TaskManagerClient) gin.HandlerFunc {
 
 func ListTasks(client taskpb.TaskManagerClient) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userid := c.MustGet("user_id").(string)
+		userID := c.MustGet("user_id").(string)
 		reply, err := client.ListTasks(c.Request.Context(), &taskpb.ListTasksRequest{
-			UserId: userid,
+			UserId: userID,
 		})
 		if err != nil {
-			c.JSON(500, gin.H{
-				"error": "tasks list failed",
-			})
+			c.JSON(500, gin.H{"error": "tasks list failed"})
 			return
 		}
 		c.JSON(200, gin.H{"tasks": reply.Tasks})

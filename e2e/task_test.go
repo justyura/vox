@@ -50,15 +50,7 @@ func TestOtherUserCannotReadTask(t *testing.T) {
 	}
 
 	// When: 用户 B 用自己的 token 查询同一个任务 ID
-	req, err := http.NewRequest(http.MethodGet, api+"/tasks/"+taskID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer "+otherToken)
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp := getWithToken(t, client, otherToken, "/tasks/"+taskID)
 	defer resp.Body.Close()
 
 	// Then: API 对用户 B 返回 404
@@ -160,15 +152,7 @@ type taskInfo struct {
 
 func getTask(t *testing.T, client *http.Client, token, taskID string) taskInfo {
 	t.Helper()
-	getReq, err := http.NewRequest(http.MethodGet, api+"/tasks/"+taskID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	getReq.Header.Set("Authorization", "Bearer "+token)
-	found, err := client.Do(getReq)
-	if err != nil {
-		t.Fatal(err)
-	}
+	found := getWithToken(t, client, token, "/tasks/"+taskID)
 	defer found.Body.Close()
 	if found.StatusCode != http.StatusOK {
 		t.Fatalf("查询转写任务失败，状态码 %d", found.StatusCode)

@@ -51,14 +51,14 @@ func TestJWT(t *testing.T) {
 	}
 
 	// When: 把这张 token 读回来
-	userid, email, err := ValidateJWT(token, testSecret)
+	userID, email, err := ValidateJWT(token, testSecret)
 	if err != nil {
 		t.Fatalf("读 token 出错: %v", err)
 	}
 
 	// Then: 还是 u-1、a@b.com
-	if userid != "u-1" {
-		t.Errorf("userid 得到 %s, 想要 u-1", userid)
+	if userID != "u-1" {
+		t.Errorf("userid 得到 %s, 想要 u-1", userID)
 	}
 	if email != "a@b.com" {
 		t.Errorf("email 得到 %s, 想要 a@b.com", email)

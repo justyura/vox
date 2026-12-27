@@ -6,9 +6,9 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-func CreateJWT(userid, email, jwtSecret string) (string, error) {
+func CreateJWT(userID, email, jwtSecret string) (string, error) {
 	claims := jwt.MapClaims{
-		"userid": userid,
+		"userid": userID,
 		"email":  email,
 		"exp":    time.Now().Add(time.Hour * 24).Unix(),
 	}
@@ -36,8 +36,8 @@ func ValidateJWT(tokenString, jwtSecret string) (string, string, error) {
 		return "", "", jwt.ErrSignatureInvalid
 	}
 
-	userid := claims["userid"].(string)
+	userID := claims["userid"].(string)
 	email := claims["email"].(string)
 
-	return userid, email, nil
+	return userID, email, nil
 }

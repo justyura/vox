@@ -26,7 +26,7 @@ type config struct {
 	rabbitURL string
 }
 
-func loadconfig() (config, error) {
+func loadConfig() (config, error) {
 	_ = godotenv.Load()
 
 	cfg := config{
@@ -54,7 +54,7 @@ func main() {
 }
 
 func run() error {
-	cfg, err := loadconfig()
+	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}

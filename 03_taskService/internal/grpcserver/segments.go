@@ -21,7 +21,11 @@ func (gs *GRPCServer) PrepareSegments(ctx context.Context, req *taskpb.PrepareSe
 	}
 	parts := make([]model.Segment, len(req.Segments))
 	for i, s := range req.Segments {
-		parts[i] = model.Segment{Index: int(s.GetIndex()), StartMS: s.GetStartMs(), EndMS: s.GetEndMs()}
+		parts[i] = model.Segment{
+			Index:   int(s.GetIndex()),
+			StartMS: s.GetStartMs(),
+			EndMS:   s.GetEndMs(),
+		}
 	}
 	uploads, err := gs.ts.PrepareSegments(ctx, id, parts)
 	switch {
@@ -37,7 +41,10 @@ func (gs *GRPCServer) PrepareSegments(ctx context.Context, req *taskpb.PrepareSe
 	resp := &taskpb.PrepareSegmentsResponse{}
 	for _, u := range uploads {
 		resp.Segments = append(resp.Segments, &taskpb.SegmentUpload{
-			Index: int32(u.Index), SegmentId: u.SegmentID.String(), FileId: u.FileID.String(), UploadUrl: u.UploadURL,
+			Index:     int32(u.Index),
+			SegmentId: u.SegmentID.String(),
+			FileId:    u.FileID.String(),
+			UploadUrl: u.UploadURL,
 		})
 	}
 	return resp, nil

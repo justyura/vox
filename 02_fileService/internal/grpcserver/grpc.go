@@ -25,16 +25,16 @@ func New(fs *service.FileServer) *GRPCServer {
 }
 
 func (gs *GRPCServer) Upload(ctx context.Context, req *filepb.UploadRequest) (*filepb.UploadReply, error) {
-	userid, err := uuid.Parse(req.UserId)
+	userID, err := uuid.Parse(req.UserId)
 	if err != nil {
 		return nil, err
 	}
 	if req.SegmentFileId != "" {
 		id, err := uuid.Parse(req.SegmentFileId)
-		if err != nil || id == uuid.Nil || userid == uuid.Nil || req.Filename == "" {
+		if err != nil || id == uuid.Nil || userID == uuid.Nil || req.Filename == "" {
 			return nil, status.Error(codes.InvalidArgument, "invalid segment upload")
 		}
-		link, err := gs.fs.PrepareSegmentUpload(ctx, userid, id, req.Filename)
+		link, err := gs.fs.PrepareSegmentUpload(ctx, userID, id, req.Filename)
 		if errors.Is(err, model.ErrSegmentConflict) {
 			return nil, status.Error(codes.FailedPrecondition, "segment file unavailable")
 		}
@@ -43,26 +43,22 @@ func (gs *GRPCServer) Upload(ctx context.Context, req *filepb.UploadRequest) (*f
 		}
 		return &filepb.UploadReply{FileId: id.String(), UploadUrl: link}, nil
 	}
-	fileid, link, err := gs.fs.Upload(ctx, userid, req.Filename)
+	fileID, link, err := gs.fs.Upload(ctx, userID, req.Filename)
 	if err != nil {
 		return nil, err
 	}
 	return &filepb.UploadReply{
-		FileId:    fileid,
+		FileId:    fileID,
 		UploadUrl: link,
 	}, nil
 }
 
 func (gs *GRPCServer) Download(ctx context.Context, req *filepb.DownloadRequest) (*filepb.DownloadReply, error) {
-	fileid, err := uuid.Parse(req.FileId)
+	userID, fileID, err := parseFileIDs(req.UserId, req.FileId)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid file_id")
+		return nil, err
 	}
-	userid, err := uuid.Parse(req.UserId)
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid user_id")
-	}
-	link, err := gs.fs.Download(ctx, userid, fileid)
+	link, err := gs.fs.Download(ctx, userID, fileID)
 	if err != nil {
 		if errors.Is(err, model.ErrNotFound) {
 			return nil, status.Error(codes.NotFound, "file not found")
@@ -75,15 +71,11 @@ func (gs *GRPCServer) Download(ctx context.Context, req *filepb.DownloadRequest)
 }
 
 func (gs *GRPCServer) CompleteUpload(ctx context.Context, req *filepb.CompleteUploadRequest) (*filepb.CompleteUploadReply, error) {
-	fileid, err := uuid.Parse(req.FileId)
+	userID, fileID, err := parseFileIDs(req.UserId, req.FileId)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid file_id")
+		return nil, err
 	}
-	userid, err := uuid.Parse(req.UserId)
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid user_id")
-	}
-	size, err := gs.fs.CompleteUpload(ctx, userid, fileid)
+	size, err := gs.fs.CompleteUpload(ctx, userID, fileID)
 	if err != nil {
 		switch {
 		case errors.Is(err, model.ErrNotFound):
@@ -98,11 +90,11 @@ func (gs *GRPCServer) CompleteUpload(ctx context.Context, req *filepb.CompleteUp
 }
 
 func (gs *GRPCServer) ListFiles(ctx context.Context, req *filepb.ListFilesRequest) (*filepb.ListFilesReply, error) {
-	ownerid, err := uuid.Parse(req.UserId)
+	ownerID, err := uuid.Parse(req.UserId)
 	if err != nil {
 		return nil, err
 	}
-	files, err := gs.fs.Listfiles(ctx, ownerid)
+	files, err := gs.fs.ListFiles(ctx, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -121,19 +113,27 @@ func (gs *GRPCServer) ListFiles(ctx context.Context, req *filepb.ListFilesReques
 }
 
 func (gs *GRPCServer) DeleteFile(ctx context.Context, req *filepb.DeleteFileRequest) (*filepb.DeleteFileReply, error) {
-	fileid, err := uuid.Parse(req.FileId)
+	userID, fileID, err := parseFileIDs(req.UserId, req.FileId)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid file_id")
+		return nil, err
 	}
-	userid, err := uuid.Parse(req.UserId)
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid user_id")
-	}
-	if err := gs.fs.Delete(ctx, userid, fileid); err != nil {
+	if err := gs.fs.Delete(ctx, userID, fileID); err != nil {
 		if errors.Is(err, model.ErrNotFound) {
 			return nil, status.Error(codes.NotFound, "file not found")
 		}
 		return nil, status.Error(codes.Internal, "delete file failed")
 	}
 	return &filepb.DeleteFileReply{}, nil
+}
+
+func parseFileIDs(user, file string) (userID, fileID uuid.UUID, err error) {
+	fileID, err = uuid.Parse(file)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, status.Error(codes.InvalidArgument, "invalid file_id")
+	}
+	userID, err = uuid.Parse(user)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, status.Error(codes.InvalidArgument, "invalid user_id")
+	}
+	return userID, fileID, nil
 }

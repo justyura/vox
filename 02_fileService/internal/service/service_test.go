@@ -57,12 +57,12 @@ func TestFileServer(t *testing.T) {
 
 	// When: u1 看文件列表
 	// Then: 只有这一个文件
-	list, err := fs.Listfiles(ctx, u1)
+	list, err := fs.ListFiles(ctx, u1)
 	if err != nil {
-		t.Fatalf("Listfiles 出错: %v", err)
+		t.Fatalf("ListFiles 出错: %v", err)
 	}
 	if len(list) != 1 || list[0].FileID != fileID {
-		t.Errorf("Listfiles: 得到 %+v, 想要只有 %s", list, fileID)
+		t.Errorf("ListFiles: 得到 %+v, 想要只有 %s", list, fileID)
 	}
 
 	// When: u1 下载
