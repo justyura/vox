@@ -1,0 +1,165 @@
+# Vox 架构｜一段 10 分钟录音如何变成文字
+
+**用户只提交一个任务。** 03 记录进度，06 处理音频，04 转写。02 管文件和读写权限。想知道谁在做什么，先看 03 发出的消息里 `job_id` 指向哪条记录。
+
+| 想弄清楚什么 | 从哪看起 |
+|---|---|
+| 谁安排工作，音频经过谁？ | [服务分工](#services) |
+| 现在上传一段录音会发生什么？ | [整段转写](#whole) |
+| 谁决定切片，切完归谁管？ | [切片转写](#parts) |
+| 为什么第 3 片完成了，用户还拿不到结果？ | [任务 ID、文件 ID 和状态](#state) |
+| 怎么找到实现，验证自己的理解？ | [代码和测试](#code) |
+
+**当前进度**　普通请求仍走整段转写。切片准备、上传确认、逐片派发和单片结果上报已有实现和测试。普通消息还没有下发切片间隔，确认上传后也没有自动派发。收齐结果、合并和完成父任务仍待实现。
+
+<a id="services"></a>
+
+## 1. 服务分工
+
+![服务关系图。03 通过 RabbitMQ 派发任务，06 和 04 向 03 上报。客户端和 Worker 直接读写对象存储。](docs/architecture/services.svg)
+
+| 服务 | 它回答的问题 | 主要职责 |
+|---|---|---|
+| [01 API](01_apiService/cmd/main.go#L58) | 谁发来的请求？ | 验证身份，将文件请求交给 02、任务请求交给 03。 |
+| [02 文件服务](02_fileService/internal/service/service.go) | 文件属于谁，怎样读写？ | 保存文件记录，签发临时读写地址，向存储核实文件是否存在及其大小。 |
+| [03 任务服务](03_taskService/internal/service/task.go) | 现在轮到谁，工作做到哪了？ | 在 PostgreSQL 保存任务和切片状态，向 RabbitMQ 发布消息，通过 gRPC 接收上报。 |
+| [06 转码 Worker](06_transcodeService/internal/worker/worker.go#L47) | 录音如何交给转写引擎？ | 用 FFmpeg 提取音频，转成 16 kHz 单声道 WAV。启用切片时寻找切点并切开。 |
+| [04 转写 Worker](04_transcriberService/internal/worker/worker.go#L43) | 这份 WAV 说了什么？ | 下载一份 WAV，调用本地 Whisper 或云端转写服务，上传含文本和时间戳的 [JSON](04_transcriberService/internal/transcript/result.go)。 |
+| [05 生词服务](05_vocabularyService/cmd/main.go#L265) | 这段文字里有哪些生词？ | 独立处理文本。[Nginx](deploy/nginx.conf#L11) 将 `/vocab/` 转给 05，转写任务无需经过它。 |
+
+### 为什么 03 里也有 `Download`？
+
+03 手上有文件 ID。它调用 [02 的 Download 接口](03_taskService/internal/fileclient/grpc.go#L20)，拿到一个限时有效的下载地址。03 将地址放入 [RabbitMQ 消息](03_taskService/internal/distributor/rabbitmq.go#L21)，由接单的 Worker 直接下载文件。
+
+- **任务消息**带 `job_id`、`input_url`、`output_url` 和 `language`。03 决定投到哪个队列，RabbitMQ 把消息交给该队列的消费者。
+- **文件内容**由客户端或 Worker 与对象存储直接传输。上传用 `PUT`，下载用 `GET`。原文件、WAV 和结果 JSON 都存在对象存储里。
+- **进度上报**由 Worker 通过 gRPC 发回 03。RabbitMQ 的 `Ack` 只确认一条消息已被消费，用户看到的任务状态由 03 保存。
+
+<a id="whole"></a>
+
+## 2. 整段转写｜当前默认流程
+
+假设用户上传一段 10 分钟的录音。用 `T` 代表 03 返回的任务 ID。从转码到转写，两个 Worker 收到的 `job_id` 都是 `T`，处理的文件却不同。
+
+![整段转写时序图。从上到下依次为上传原文件、派发转码、派发转写、查询并下载结果。](docs/architecture/whole-audio.svg)
+
+| 步骤 | 03 交给谁 | 读取什么 | 写出什么 | 03 收到完成上报后做什么 |
+|---|---|---|---|---|
+| 转码 | 06 | 原始音视频 | 整段 WAV | 请 02 确认 WAV，选择转写队列，准备结果文件地址。 |
+| 转写 | 04 | 整段 WAV | 一份 JSON | 请 02 确认 JSON，标记 `T` 为 `completed`，记录结束时间。 |
+
+**任务 ID 一直是 `T`，结果文件 ID 会换一次。** 转码阶段，`tasks.result_file_id` 指向 WAV。03 [切换到转写阶段](03_taskService/internal/meta/postgres.go#L57) 时，把 WAV 的 ID 存入 `transcoded_file_id`，再把 `result_file_id` 改成即将写入的 JSON 文件 ID。接口把这个字段叫作 `output_file_id`。
+
+客户端通过 [01 的 HTTP 接口](docs/API.md) 完成三步。
+
+1. 申请上传地址，直传原始录音并确认。用原文件 ID 调用 `POST /api/v1/tasks`，拿到 `T`。
+2. 用 `GET /api/v1/tasks/{task_id}` 查询 `T`。看到 `completed` 再取 `output_file_id`，避免把中间的 WAV 当作最终结果。
+3. 用这个文件 ID 调用 `GET /api/v1/download/{file_id}`，从返回的地址下载 JSON。
+
+### 长短队列和音频切片是两个决定
+
+| 选择 | 谁来做 | 依据 | 影响 |
+|---|---|---|---|
+| 整段 WAV 发给哪个 Worker 池？ | 03 | `SHORT_AUDIO_SECONDS` | 只发一条转写消息，选 `transcribe-short` 或 `transcribe-long`。 |
+| 一份 WAV 要不要切，在哪里切？ | 06 | 消息中的 `segment_seconds`、实际时长、静音位置 | 可能生成多份 WAV 和多条转写消息。 |
+
+[03 按 WAV 大小估算秒数](03_taskService/internal/service/task.go#L94)，计算方式是 `字节数 / 32000` 取整数。小于或等于阈值走短队列，否则走长队列。[Compose 默认阈值为 0](docker-compose.yml#L175)，因此示例录音交给长队列的本地 Whisper。单独运行 03 时，若环境变量缺失或解析失败，[代码回退值为 600](03_taskService/cmd/main.go#L65)。选择短队列时需有对应消费者。
+
+**加 Worker 能解决什么？** 多个用户各提交一条任务，多个 Worker 可以同时处理不同录音。单个用户只提交一条整段任务时，仍由一个转写 Worker 处理。把同一段录音拆成多条消息，才有机会让多个 Worker 分担这一次转写。
+
+<a id="parts"></a>
+
+## 3. 切片转写｜用同一段录音走一遍
+
+下面用 `T` 表示父任务，`S1` 到 `S5` 表示 5 个切片的子任务 ID。实际 ID 是 UUID。**虚线框标出当前流程的断点**，实线部分可以通过测试单独验证。
+
+![切片转写流程。06 切出五份 WAV，03 登记并派发。第 3 片先完成，仅自己的状态发生变化。下发间隔、自动派发和最终合并尚未接通。](docs/architecture/segmented-audio.svg)
+
+### 06 怎么选切点？
+
+假设 03 指定目标间隔为 120 秒。06 在转码后读出实际时长，如果只有 90 秒，就直接上传整段。对于 600 秒的录音，06 依次在第 120、240、360、480 秒附近找切点。每次都从原音频起点计算，前一次切点提前不会让后续切点跟着提前。
+
+- **第 120 秒附近有停顿。** 06 在前后各 10 秒内找至少 300 毫秒的静音，检测阈值为 −35 dB，选离目标最近的静音中点。假设选中 117.6 秒，第 1 片到这里结束，第 2 片从这里开始。
+- **第 240 秒附近一直有人说话。** 06 仍在目标位置切分，前一片延长到 242 秒，后一片提前到 238 秒开始。两片都能听到这 4 秒，合并时需要处理重复文字。
+
+### 切完交给谁？
+
+1. **06 报清单，03 建子任务。** `PrepareSegments` 接收编号和相对原录音的起止毫秒数。03 保存每片的 ID，向 02 申请上传地址。相同清单重试时复用 ID，切点发生变化时拒绝覆盖。
+2. **06 上传，03 核实。** 06 把 5 份 WAV 逐片直传到对象存储，然后用 `T` 调用 `CompleteSegments`。03 按数据库清单向 02 确认每片都存在且非空。只要缺一片，父任务就留在转码阶段。
+3. **03 逐片派发。** `DispatchSegments` 按编号取待派发的切片，为每片准备独立的 WAV 下载地址和 JSON 上传地址，把 `S1` 到 `S5` 分别作为 `job_id` 发往 `transcribe-long`。03 按顺序发消息，多个 04 可以同时处理，完成顺序不受发送顺序限制。
+4. **04 按切片 ID 上报。** 如果 `S3` 最先完成，04 将 `S3` 放在 `UpdateStatus.task_id` 里。03 查到这片对应的结果文件，向 02 确认文件非空，只把 `S3` 标记为 `completed`。
+
+### 还差哪几步才能交付一份完整转写稿？
+
+- **下发切片间隔。** [03 的消息结构](03_taskService/internal/distributor/rabbitmq.go#L21) 还未包含 `segment_seconds`。[06](06_transcodeService/internal/worker/worker.go#L78) 收到的默认值是 0，所以普通请求不会触发切片。
+- **自动触发派发。** `CompleteSegments` 成功后，父任务变为 `transcribe-long / pending`。目前测试显式调用 `DispatchSegments`，正常入口还没接上这一步。
+- **汇总与合并。** 03 还需要判断所有切片是否完成，处理失败切片，按编号合并、校正时间戳、去重并生成最终文件。例如第 3 片从原录音第 238 秒开始，这片第 7 秒的一句话应放回原录音第 245 秒。合并结果确认后再完成 `T`。
+
+共用一个 `transcribe` 队列、混合使用 CPU、GPU 和付费 API 是后续设想。当前代码仍区分长短队列。能否混用取决于该队列中的每条消息是否都允许交给任意消费者，例如有些录音可能要求仅在本地处理。
+
+<a id="state"></a>
+
+## 4. 任务 ID、文件 ID 和状态
+
+### 查进度用哪个 ID？
+
+| 要查什么 | 去哪里查 | 例子 |
+|---|---|---|
+| 用户提交的整份任务 | 03 的 [`tasks`](03_taskService/internal/migrations/00001_create_tasks.sql) | `id = T`。`stage` 表示当前阶段，`status` 表示该阶段的进度。 |
+| 每片的转写进度 | 03 的 [`task_segments`](03_taskService/internal/migrations/00005_create_task_segments.sql) | `task_id = T` 找到全部子任务。`id = S3` 找到第 3 片，`segment_index = 2`，编号从 0 开始。 |
+| 每片读写的文件 | `task_segments` 的 [`input_file_id`](03_taskService/internal/migrations/00006_segment_input_file.sql) 和 [`result_file_id`](03_taskService/internal/migrations/00007_segment_result_file.sql) | 前者对应 WAV，后者对应 JSON。03 预分配 ID，申请地址时由 02 登记。 |
+| 文件归属和上传状态 | 02 的 [`files`](02_fileService/internal/migrations/00001_create_files_table.sql) | 用 `file_id` 查 `owner`、大小和状态。文件内容保存在对象存储。 |
+| 父任务各阶段耗时 | 03 的 [`task_stage_timings`](03_taskService/internal/migrations/00004_create_task_stage_timings.sql) | 每个 `(task_id, stage)` 一行，记录派发、开始、完成时间。这里没有每片的耗时。 |
+
+03 库内，`task_segments.task_id` 和 `task_stage_timings.task_id` 都引用 `tasks.id`。跨服务用文件 ID 关联，03 通过 02 的 gRPC 接口访问文件信息。`(task_id, segment_index)` 的唯一约束保证同一父任务不会登记两次第 3 片。
+
+### 什么时候算完成？
+
+| 对象 | 正常路径 | 收到 `completed` 的含义 |
+|---|---|---|
+| 整段任务 `T` | `transcode` → `transcribe-long` 或 `transcribe-short` | 转码完成后进入转写，转写完成并确认结果后才结束任务。 |
+| 切片父任务 `T` | `transcode / processing` → `transcribe-long / pending` | `CompleteSegments` 只表示 WAV 全部上传且已核实。当前单片上报不会推进父任务。 |
+| 切片 `S3` | `pending` → `dispatched` → `processing` → `completed` 或 `failed` | 只记录这一片。允许从 `dispatched` 直接上报完成。确认失败时保持原状态，可再次上报。 |
+
+`S3` 的 WAV 已经上传成功、`S3` 已完成转写、`T` 已生成最终结果，是三个不同的时间点。**即使 5 片都完成，当前代码也不会自动完成父任务。**
+
+### 中途出错，哪些工作可以重试？
+
+| 场景 | 现在的行为 |
+|---|---|
+| 06 没收到上传地址 | 重发相同切片清单，复用原文件 ID，为仍待上传的文件重新签名。 |
+| 第 4 条消息发送明确失败 | 前 3 片的进度已经分别提交。再次调用派发时从第 4 片继续，复用结果文件 ID。 |
+| 04 上报完成，但 02 查不到结果或文件为空 | 03 拒绝完成。补好文件后可再次上报。切片已经完成时，迟到的上报不会改回旧状态。 |
+| 04 明确上报 `failed` | 03 将该片标为 `failed`，不确认结果文件。失败切片的重新调度和父任务处置尚未接通。 |
+
+**重试边界**　能再次调用不代表有后台自动重试。当前 [发布端](03_taskService/internal/distributor/rabbitmq.go#L68) 没有等待 RabbitMQ 的发布确认，发送和 PostgreSQL 提交也不是原子操作。消息已送达而状态还没写入时，重试可能重复发送。[04](04_transcriberService/cmd/main.go#L105) 和 [06](06_transcodeService/cmd/main.go#L94) 在处理返回错误后仍会确认消费，不能依赖队列自动重投来补齐上报。
+
+<a id="code"></a>
+
+## 5. 代码和测试
+
+想复习一段逻辑，可以先读右侧的测试看预期结果，再看左侧的实现。只想弄懂最近一次改动，先看“第 3 片最先完成”这一行。
+
+| 想理解的行为 | 实现入口 | 对应测试 |
+|---|---|---|
+| 用户上传，最终下载同一份内容 | [01 文件接口](01_apiService/internal/handler/file.go) · [02 确认上传](02_fileService/internal/service/service.go#L54) | [TestUploadAndDownload](e2e/file_test.go#L64) |
+| 一次整段转写如何走完 | [CreateTask](03_taskService/internal/service/task.go#L27) · [ReportStage](03_taskService/internal/service/task.go#L71) | [TestTranscriptionCompletes](e2e/task_test.go#L16) · [阶段耗时](03_taskService/internal/service/task_timing_test.go#L14) |
+| 定位静音、保留上下文 | [FindSplitPoints](06_transcodeService/internal/normalizer/split_points.go#L24) · [SplitAt](06_transcodeService/internal/normalizer/split_at.go#L21) | [寻找切点](06_transcodeService/internal/normalizer/split_points_test.go#L10) · [切片内容](06_transcodeService/internal/normalizer/split_at_test.go#L10) |
+| 重试复用切片和文件 ID | [PrepareSegments](03_taskService/internal/service/segments.go#L14) · [02 重新签名](02_fileService/internal/service/service.go#L44) | [清单重试](03_taskService/internal/meta/prepare_segments_integration_test.go#L27) · [并发创建](03_taskService/internal/meta/segments_integration_test.go#L44) |
+| 只在齐备后推进父任务 | [06 上传](06_transcodeService/internal/worker/worker.go#L90) · [CompleteSegments](03_taskService/internal/service/segments.go#L85) | [上传失败](06_transcodeService/internal/worker/segments_test.go#L124) · [缺片和补传](03_taskService/internal/meta/complete_segments_integration_test.go#L20) |
+| 第 4 片派发失败后继续 | [DispatchSegments](03_taskService/internal/service/dispatch.go#L12) · [逐片提交](03_taskService/internal/meta/dispatch.go#L16) | [TestDispatchSegments_Retry](03_taskService/internal/meta/dispatch_segments_integration_test.go#L20) |
+| 第 3 片最先完成 | [04 上报](04_transcriberService/internal/reporter/reporter.go#L22) · [03 接收](03_taskService/internal/service/segments.go#L58) · [查库和写状态](03_taskService/internal/meta/segments.go#L116) | [第 3 片先完成](03_taskService/internal/meta/report_segment_integration_test.go#L22) · [重试](03_taskService/internal/meta/report_segment_integration_test.go#L73) · [失败](03_taskService/internal/meta/report_segment_integration_test.go#L142) |
+
+### 只跑一次派发和上报测试
+
+在仓库根目录运行。GoLand 中选择同一个包，在 Go tool arguments 填 `-tags=integration`。
+
+```bash
+go test -tags=integration -count=1 -v -run '^(TestDispatchSegments_Retry|TestReportSegment_.*)$' ./03_taskService/internal/meta
+```
+
+测试使用真实 PostgreSQL。未设置 `TEST_DATABASE_URL` 时会通过 Docker 启动临时数据库并自动清理。上报测试通过进程内 gRPC 调用 03，模拟 02 和 RabbitMQ，无需启动 Whisper。它验证了派发和记录结果的逻辑，不能据此推断切片已经端到端跑通或已经提速。
+
+**性能对比起点**　[长音频基准](BENCHMARK_GUIDE.md) 中，单个预热后的 Whisper Worker 转写 10 分钟合成录音，3 次任务总耗时的中位数为 **42.81 秒**，转写处理耗时中位数为 **42.14 秒**。切片流程接通后，应在相同环境下测到最终合并完成，再检查切点附近有无漏字、重复和时间戳偏移。
+
+[项目入口](README.md) · [接口说明](docs/API.md) · [性能基准](BENCHMARK_GUIDE.md) · [路线图](ROADMAP.md)

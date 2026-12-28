@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1148" viewBox="0 0 960 1148" role="img" aria-labelledby="title desc">
+  <title id="title">切片转写  ·  从一个父任务到五个子任务</title>
+  <desc id="desc">普通消息未携带切片间隔。启用后 06 切片，03 登记并确认，逐片派发，04 以切片 ID 上报，03 记录结果。自动触发派发和最终合并尚未接通。</desc>
+  <defs>
+    <marker id="blue" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#257de0"/></marker>
+    <marker id="file" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#f47230"/></marker>
+    <marker id="ink" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#40536a"/></marker>
+  </defs>
+  <rect width="960" height="1148" fill="#fff" rx="16"/>
+  <g font-family="Arial, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#172639">
+    <rect x="32" y="25" width="5" height="52" rx="2" fill="#257de0" stroke="none" stroke-width="1.5"/>
+    <text x="52" y="47" font-size="26" font-weight="700" text-anchor="start" fill="#172639">切片转写  ·  从一个父任务到五个子任务</text>
+    <text x="52" y="75" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">10 分钟录音，目标间隔 120 秒。图中切点和先后顺序为示例。虚线框表示尚未接入的步骤。</text>
+    <text x="921" y="45" font-size="15" font-weight="700" text-anchor="end" fill="#40536a">VOX   /   03</text>
+    <rect x="32" y="104" width="896" height="78" rx="10" fill="#fff" stroke="#40536a" stroke-width="1.5" stroke-dasharray="7 5"/>
+    <text x="53" y="135" font-size="19" font-weight="700" text-anchor="start" fill="#172639">待接入  /  03 在转码消息中下发 segment_seconds = 120</text>
+    <text x="53" y="162" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">当前消息未带此字段，06 按 0 处理，直接走整段转写。</text>
+    <path d="M480 183 V207" stroke="#40536a" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#ink)" stroke-dasharray="6 5"/>
+    <rect x="32" y="210" width="896" height="182" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="53" y="243" font-size="19" font-weight="700" text-anchor="start" fill="#172639">06  /  转码后判断有没有切点</text>
+    <text x="904" y="242" font-size="16" font-weight="400" text-anchor="end" fill="#40536a">时长不超过 120 秒则整段上传</text>
+    <text x="53" y="273" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">第 240 秒附近找不到静音，前后各多留 2 秒。橙色标出 238 至 242 秒的重叠部分。</text>
+    <text x="57" y="313" font-size="15" font-weight="400" text-anchor="start" fill="#40536a">0 秒</text>
+    <text x="220" y="313" font-size="15" font-weight="400" text-anchor="middle" fill="#40536a">117.6 秒</text>
+    <text x="386" y="313" font-size="15" font-weight="400" text-anchor="middle" fill="#40536a">240 秒</text>
+    <text x="553" y="313" font-size="15" font-weight="400" text-anchor="middle" fill="#40536a">360 秒</text>
+    <text x="728" y="313" font-size="15" font-weight="400" text-anchor="middle" fill="#40536a">480 秒</text>
+    <text x="902" y="313" font-size="15" font-weight="400" text-anchor="end" fill="#40536a">600 秒</text>
+    <rect x="55" y="326" width="163" height="39" rx="5" fill="#deebfe" stroke="none" stroke-width="1.5"/>
+    <text x="136.5" y="352" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">第 1 片</text>
+    <rect x="222" y="326" width="162" height="39" rx="5" fill="#deebfe" stroke="none" stroke-width="1.5"/>
+    <text x="303.0" y="352" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">第 2 片</text>
+    <rect x="388" y="326" width="163" height="39" rx="5" fill="#deebfe" stroke="none" stroke-width="1.5"/>
+    <text x="469.5" y="352" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">第 3 片</text>
+    <rect x="555" y="326" width="171" height="39" rx="5" fill="#deebfe" stroke="none" stroke-width="1.5"/>
+    <text x="640.5" y="352" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">第 4 片</text>
+    <rect x="730" y="326" width="175" height="39" rx="5" fill="#deebfe" stroke="none" stroke-width="1.5"/>
+    <text x="817.5" y="352" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">第 5 片</text>
+    <rect x="377" y="322" width="18" height="47" rx="3" fill="#ffdfcb" stroke="#f47230" stroke-width="1.5"/>
+    <path d="M480 393 V418" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <rect x="32" y="421" width="277" height="91" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="170.5" y="462.5" font-size="19" font-weight="700" text-anchor="middle" fill="#172639">03 登记 5 片</text>
+    <text x="170.5" y="488.5" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">保存范围和 ID，向 02 要地址</text>
+    <rect x="343" y="421" width="274" height="91" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="480.0" y="462.5" font-size="19" font-weight="700" text-anchor="middle" fill="#172639">06 上传 5 份 WAV</text>
+    <text x="480.0" y="488.5" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">直传对象存储，通知 03</text>
+    <rect x="651" y="421" width="277" height="91" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="789.5" y="462.5" font-size="19" font-weight="700" text-anchor="middle" fill="#172639">03 逐片向 02 确认</text>
+    <text x="789.5" y="488.5" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">全部齐备后父任务等待派发</text>
+    <path d="M310 466 H340" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <path d="M618 466 H648" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <path d="M789 514 V534 H480 V553" stroke="#40536a" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#ink)" stroke-dasharray="6 5"/>
+    <rect x="170" y="556" width="620" height="50" rx="10" fill="#fff" stroke="#40536a" stroke-width="1.5" stroke-dasharray="7 5"/>
+    <text x="480" y="588" font-size="18" font-weight="700" text-anchor="middle" fill="#172639">待接入  /  上传确认后，自动调用 DispatchSegments</text>
+    <path d="M480 608 V632" stroke="#40536a" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#ink)" stroke-dasharray="6 5"/>
+    <rect x="137" y="635" width="686" height="81" rx="10" fill="#eaf3ff" stroke="#257de0" stroke-width="1.5"/>
+    <text x="480" y="667" font-size="20" font-weight="700" text-anchor="middle" fill="#172639">03 按编号派发  ·  RabbitMQ  /  transcribe-long</text>
+    <text x="480" y="695" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">每条消息带切片 ID、读写地址和语言。下图是第 3 片先完成时的状态。</text>
+    <path d="M480 716 V738 M116 738 H844" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M116 738 V759" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <rect x="32" y="762" width="168" height="111" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="116" y="792" font-size="18" font-weight="700" text-anchor="middle" fill="#172639">第 1 片  /  S1</text>
+    <text x="116" y="820" font-size="17" font-weight="400" text-anchor="middle" fill="#172639">已派发</text>
+    <text x="116" y="850" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">dispatched</text>
+    <path d="M298 738 V759" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <rect x="214" y="762" width="168" height="111" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="298" y="792" font-size="18" font-weight="700" text-anchor="middle" fill="#172639">第 2 片  /  S2</text>
+    <text x="298" y="820" font-size="17" font-weight="400" text-anchor="middle" fill="#172639">已派发</text>
+    <text x="298" y="850" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">dispatched</text>
+    <path d="M480 738 V759" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <rect x="396" y="762" width="168" height="111" rx="10" fill="#eaf3ff" stroke="#257de0" stroke-width="1.5"/>
+    <text x="480" y="792" font-size="18" font-weight="700" text-anchor="middle" fill="#172639">第 3 片  /  S3</text>
+    <text x="480" y="820" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">已完成</text>
+    <text x="480" y="850" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">completed</text>
+    <path d="M662 738 V759" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <rect x="578" y="762" width="168" height="111" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="662" y="792" font-size="18" font-weight="700" text-anchor="middle" fill="#172639">第 4 片  /  S4</text>
+    <text x="662" y="820" font-size="17" font-weight="400" text-anchor="middle" fill="#172639">已派发</text>
+    <text x="662" y="850" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">dispatched</text>
+    <path d="M844 738 V759" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <rect x="760" y="762" width="168" height="111" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="844" y="792" font-size="18" font-weight="700" text-anchor="middle" fill="#172639">第 5 片  /  S5</text>
+    <text x="844" y="820" font-size="17" font-weight="400" text-anchor="middle" fill="#172639">已派发</text>
+    <text x="844" y="850" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">dispatched</text>
+    <path d="M480 874 V899" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <rect x="32" y="902" width="896" height="77" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="53" y="934" font-size="19" font-weight="700" text-anchor="start" fill="#172639">04 用 S3 上报完成，03 向 02 确认这一片的 JSON</text>
+    <text x="53" y="962" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">此时仅 S3 完成，其他 4 片状态不变。父任务 T 仍为 transcribe-long / pending。</text>
+    <path d="M480 980 V1008" stroke="#40536a" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#ink)" stroke-dasharray="6 5"/>
+    <rect x="32" y="1011" width="896" height="102" rx="10" fill="#fff" stroke="#40536a" stroke-width="1.5" stroke-dasharray="7 5"/>
+    <text x="53" y="1045" font-size="19" font-weight="700" text-anchor="start" fill="#172639">待实现  /  03 收齐五份结果后，合并为一份转写稿</text>
+    <text x="53" y="1074" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">按切片顺序将时间戳换算到整段录音上，去掉重叠处的重复内容，写入最终 JSON。</text>
+    <text x="53" y="1098" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">完成父任务 T，用户按原来的方式查询和下载。</text>
+  </g>
+</svg>

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="733" viewBox="0 0 960 733" role="img" aria-labelledby="title desc">
+  <title id="title">谁安排任务，谁传文件？</title>
+  <desc id="desc">01 接收用户请求，03 管理任务，02 管理文件地址，06 转码，04 转写。用户和 Worker 直连对象存储。05 独立提供生词提取。</desc>
+  <defs>
+    <marker id="blue" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#257de0"/></marker>
+    <marker id="file" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#f47230"/></marker>
+    <marker id="ink" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#40536a"/></marker>
+  </defs>
+  <rect width="960" height="733" fill="#fff" rx="16"/>
+  <g font-family="Arial, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#172639">
+    <rect x="32" y="25" width="5" height="52" rx="2" fill="#257de0" stroke="none" stroke-width="1.5"/>
+    <text x="52" y="47" font-size="26" font-weight="700" text-anchor="start" fill="#172639">谁安排任务，谁传文件？</text>
+    <text x="52" y="75" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">蓝色箭头传递请求、消息和状态。底部的橙色双向箭头表示文件传输。</text>
+    <text x="921" y="45" font-size="15" font-weight="700" text-anchor="end" fill="#40536a">VOX   /   01</text>
+    <rect x="32" y="118" width="192" height="82" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="128.0" y="155.0" font-size="19" font-weight="700" text-anchor="middle" fill="#172639">客户端</text>
+    <text x="128.0" y="181.0" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">上传、提交、查询</text>
+    <rect x="332" y="118" width="270" height="82" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="467.0" y="155.0" font-size="19" font-weight="700" text-anchor="middle" fill="#172639">01  ·  API 入口</text>
+    <text x="467.0" y="181.0" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">鉴权和转发</text>
+    <rect x="712" y="118" width="216" height="82" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="820.0" y="155.0" font-size="19" font-weight="700" text-anchor="middle" fill="#172639">02  ·  文件服务</text>
+    <text x="820.0" y="181.0" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">文件记录、预签名地址</text>
+    <rect x="32" y="272" width="192" height="82" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="128.0" y="309.0" font-size="19" font-weight="700" text-anchor="middle" fill="#172639">05  ·  生词提取</text>
+    <text x="128.0" y="335.0" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">独立的文本接口</text>
+    <rect x="332" y="272" width="270" height="82" rx="10" fill="#eaf3ff" stroke="#257de0" stroke-width="1.5"/>
+    <text x="467.0" y="309.0" font-size="19" font-weight="700" text-anchor="middle" fill="#172639">03  ·  任务服务</text>
+    <text x="467.0" y="335.0" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">记录进度、派发、接收上报</text>
+    <rect x="332" y="459" width="270" height="82" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="467.0" y="496.0" font-size="19" font-weight="700" text-anchor="middle" fill="#172639">RabbitMQ</text>
+    <text x="467.0" y="522.0" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">按队列投递任务消息</text>
+    <rect x="32" y="459" width="192" height="82" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="128.0" y="496.0" font-size="19" font-weight="700" text-anchor="middle" fill="#172639">06  ·  转码</text>
+    <text x="128.0" y="522.0" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">转成 WAV，按需切片</text>
+    <rect x="712" y="459" width="216" height="82" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
+    <text x="820.0" y="496.0" font-size="19" font-weight="700" text-anchor="middle" fill="#172639">04  ·  转写</text>
+    <text x="820.0" y="522.0" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">Whisper 或云端 API</text>
+    <path d="M225 159 H329" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="278" y="147" font-size="16" font-weight="400" text-anchor="middle" fill="#172639">HTTP</text>
+    <path d="M603 159 H709" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="656" y="147" font-size="16" font-weight="400" text-anchor="middle" fill="#172639">文件请求</text>
+    <path d="M128 201 V269" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="145" y="242" font-size="15" font-weight="400" text-anchor="start" fill="#172639">经 Nginx /vocab/</text>
+    <path d="M467 201 V269" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="480" y="242" font-size="16" font-weight="400" text-anchor="start" fill="#172639">任务请求</text>
+    <path d="M603 313 H820 V203" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="715" y="300" font-size="16" font-weight="400" text-anchor="middle" fill="#172639">申请地址、确认文件</text>
+    <path d="M467 355 V456" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="481" y="418" font-size="16" font-weight="400" text-anchor="start" fill="#172639">派发</text>
+    <path d="M331 500 H227" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="278" y="487" font-size="16" font-weight="400" text-anchor="middle" fill="#172639">转码消息</text>
+    <path d="M603 500 H709" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="657" y="487" font-size="16" font-weight="400" text-anchor="middle" fill="#172639">转写消息</text>
+    <path d="M128 458 V395 H368 V357" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="233" y="384" font-size="16" font-weight="400" text-anchor="middle" fill="#172639">06 上报转码进度</text>
+    <path d="M820 458 V395 H566 V357" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="705" y="384" font-size="16" font-weight="400" text-anchor="middle" fill="#172639">04 上报转写进度</text>
+    <rect x="32" y="579" width="896" height="126" rx="12" fill="#fff7f0" stroke="none" stroke-width="1.5"/>
+    <text x="59" y="616" font-size="18" font-weight="700" text-anchor="start" fill="#172639">文件直传</text>
+    <text x="59" y="645" font-size="18" font-weight="700" text-anchor="start" fill="#172639">客户端、06、04</text>
+    <text x="59" y="675" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">使用 02 签发的地址</text>
+    <path d="M259 647 H639" stroke="#f47230" stroke-width="3" fill="none" stroke-linejoin="round" marker-start="url(#file)" marker-end="url(#file)"/>
+    <text x="449" y="634" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">原文件  /  WAV  /  结果 JSON</text>
+    <text x="449" y="675" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">HTTP PUT 上传，GET 下载</text>
+    <text x="792" y="640" font-size="20" font-weight="700" text-anchor="middle" fill="#172639">对象存储</text>
+    <text x="792" y="670" font-size="16" font-weight="400" text-anchor="middle" fill="#40536a">MinIO、R2 或阿里云 OSS</text>
+  </g>
+</svg>

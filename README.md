@@ -57,16 +57,11 @@ docker compose --profile cloud up -d --build
 
 ## 架构
 
-```
-Client ──HTTP──▶ 01 api :8081 ──gRPC──▶ 02 file :50051 ──▶ MinIO / OSS
-                    │
-                    ├──gRPC──▶ 03 task :50052 ──RabbitMQ──┬─▶ 06 transcode
-                    │                                     ├─▶ 04 whisper（长音频）
-                    │                                     └─▶ 04 cloud（短音频）
-                    └──HTTP──▶ 05 vocab（经 nginx /vocab）
-```
+[跟着一段 10 分钟录音读懂 Vox](ARCHITECTURE.md) · [整段转写时序图](docs/architecture/whole-audio.svg) · [切片并行流程图](docs/architecture/segmented-audio.svg)
 
-API 无状态；转码和转写 worker 通过队列解耦，可以独立增加实例。
+![Vox 服务分工与文件传输路径](docs/architecture/services.svg)
+
+01 提供 HTTP 接口（8081），通过 gRPC 调用 02（50051）和 03（50052）。05 单独提供 HTTP 接口（8090）。转码和转写 Worker 分别消费各自的队列，可以独立增加实例。
 
 | 服务 | 职责 |
 |---|---|

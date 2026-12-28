@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1154" viewBox="0 0 960 1154" role="img" aria-labelledby="title desc">
+  <title id="title">整段转写  ·  一份 WAV，一条转写消息</title>
+  <desc id="desc">客户端上传录音，03 先派发给 06 转码，再按时长派发给 04 转写。03 确认结果，用户查询后直连对象存储下载。按时间从上往下阅读。</desc>
+  <defs>
+    <marker id="blue" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#257de0"/></marker>
+    <marker id="file" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#f47230"/></marker>
+    <marker id="ink" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#40536a"/></marker>
+  </defs>
+  <rect width="960" height="1154" fill="#fff" rx="16"/>
+  <g font-family="Arial, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#172639">
+    <rect x="32" y="25" width="5" height="52" rx="2" fill="#257de0" stroke="none" stroke-width="1.5"/>
+    <text x="52" y="47" font-size="26" font-weight="700" text-anchor="start" fill="#172639">整段转写  ·  一份 WAV，一条转写消息</text>
+    <text x="52" y="75" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">当前默认路径。以 Docker Compose 默认配置下的 10 分钟录音为例，T 是同一个任务 ID。</text>
+    <text x="921" y="45" font-size="15" font-weight="700" text-anchor="end" fill="#40536a">VOX   /   02</text>
+    <rect x="13" y="101" width="124" height="39" rx="7" fill="#f4f7fb" stroke="none" stroke-width="1.5"/>
+    <text x="75" y="127" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">客户端</text>
+    <path d="M75 142 V1121" stroke="#dbe4ef" stroke-width="1.5" fill="none" stroke-linejoin="round" stroke-dasharray="6 5"/>
+    <rect x="168" y="101" width="124" height="39" rx="7" fill="#f4f7fb" stroke="none" stroke-width="1.5"/>
+    <text x="230" y="127" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">01  入口</text>
+    <path d="M230 142 V1121" stroke="#dbe4ef" stroke-width="1.5" fill="none" stroke-linejoin="round" stroke-dasharray="6 5"/>
+    <rect x="328" y="101" width="124" height="39" rx="7" fill="#eaf3ff" stroke="none" stroke-width="1.5"/>
+    <text x="390" y="127" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">03  任务</text>
+    <path d="M390 142 V1121" stroke="#dbe4ef" stroke-width="1.5" fill="none" stroke-linejoin="round" stroke-dasharray="6 5"/>
+    <rect x="496" y="101" width="124" height="39" rx="7" fill="#f4f7fb" stroke="none" stroke-width="1.5"/>
+    <text x="558" y="127" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">02  文件</text>
+    <path d="M558 142 V1121" stroke="#dbe4ef" stroke-width="1.5" fill="none" stroke-linejoin="round" stroke-dasharray="6 5"/>
+    <rect x="660" y="101" width="124" height="39" rx="7" fill="#f4f7fb" stroke="none" stroke-width="1.5"/>
+    <text x="722" y="127" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">06 / 04</text>
+    <path d="M722 142 V1121" stroke="#dbe4ef" stroke-width="1.5" fill="none" stroke-linejoin="round" stroke-dasharray="6 5"/>
+    <rect x="821" y="101" width="124" height="39" rx="7" fill="#f4f7fb" stroke="none" stroke-width="1.5"/>
+    <text x="883" y="127" font-size="17" font-weight="700" text-anchor="middle" fill="#172639">对象存储</text>
+    <path d="M883 142 V1121" stroke="#dbe4ef" stroke-width="1.5" fill="none" stroke-linejoin="round" stroke-dasharray="6 5"/>
+    <rect x="28" y="155" width="904" height="37" rx="6" fill="#edf3fa" stroke="none" stroke-width="1.5"/>
+    <text x="43" y="180" font-size="18" font-weight="700" text-anchor="start" fill="#172639">1  /  上传录音</text>
+    <text x="916" y="180" font-size="15" font-weight="400" text-anchor="end" fill="#40536a">先拿到原文件 ID，再用它创建任务</text>
+    <path d="M75 228 H230" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="152.5" y="219" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">申请上传</text>
+    <path d="M230 228 H558" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="394.0" y="219" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">登记文件，申请 PUT 地址</text>
+    <path d="M558 269 H230" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="394.0" y="260" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">文件 ID 和上传地址</text>
+    <path d="M230 269 H75" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="152.5" y="260" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">返回给客户端</text>
+    <path d="M75 310 H883" stroke="#f47230" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#file)"/>
+    <text x="479.0" y="301" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">PUT  ·  上传原始录音</text>
+    <path d="M75 351 H230" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="152.5" y="342" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">确认上传</text>
+    <path d="M230 351 H558" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="394.0" y="342" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">按文件 ID 确认</text>
+    <path d="M558 351 H883" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="720.5" y="342" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">核实对象和大小</text>
+    <rect x="28" y="368" width="904" height="37" rx="6" fill="#edf3fa" stroke="none" stroke-width="1.5"/>
+    <text x="43" y="393" font-size="18" font-weight="700" text-anchor="start" fill="#172639">2  /  03 派发转码，06 处理</text>
+    <text x="916" y="393" font-size="15" font-weight="400" text-anchor="end" fill="#40536a">03 从 02 取得原文件的下载地址和 WAV 的上传地址</text>
+    <path d="M75 442 H230" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="152.5" y="433" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">提交原文件 ID</text>
+    <path d="M230 442 H390" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="310.0" y="433" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">创建任务 T</text>
+    <path d="M390 442 H558" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="474.0" y="433" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">申请读写地址</text>
+    <path d="M390 483 H722" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="556.0" y="474" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">RabbitMQ  ·  transcode  ·  T</text>
+    <path d="M390 524 H230" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="310.0" y="515" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">返回任务 ID</text>
+    <path d="M230 524 H75" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="152.5" y="515" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">返回 T</text>
+    <path d="M883 524 H722" stroke="#f47230" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#file)"/>
+    <text x="802.5" y="515" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">06 下载录音</text>
+    <path d="M722 565 H883" stroke="#f47230" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#file)"/>
+    <text x="802.5" y="556" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">06 上传整段 WAV</text>
+    <path d="M722 606 H390" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="556.0" y="597" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">06 上报转码完成</text>
+    <rect x="28" y="624" width="904" height="37" rx="6" fill="#edf3fa" stroke="none" stroke-width="1.5"/>
+    <text x="43" y="649" font-size="18" font-weight="700" text-anchor="start" fill="#172639">3  /  03 选择转写队列，04 处理</text>
+    <text x="916" y="649" font-size="15" font-weight="400" text-anchor="end" fill="#40536a">示例按默认配置走 transcribe-long，同一任务只选一个转写队列</text>
+    <path d="M390 698 H558" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="474.0" y="689" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">确认 WAV</text>
+    <path d="M390 739 H558" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="474.0" y="730" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">申请读写地址</text>
+    <path d="M390 780 H722" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="556.0" y="771" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">RabbitMQ  ·  transcribe-long  ·  T</text>
+    <path d="M883 821 H722" stroke="#f47230" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#file)"/>
+    <text x="802.5" y="812" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">04 下载 WAV</text>
+    <path d="M722 862 H883" stroke="#f47230" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#file)"/>
+    <text x="802.5" y="853" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">04 上传 JSON</text>
+    <path d="M722 903 H390" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="556.0" y="894" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">04 上报转写完成</text>
+    <path d="M390 944 H558" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="474.0" y="935" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">确认结果文件</text>
+    <rect x="28" y="961" width="904" height="37" rx="6" fill="#edf3fa" stroke="none" stroke-width="1.5"/>
+    <text x="43" y="986" font-size="18" font-weight="700" text-anchor="start" fill="#172639">4  /  用户查询并取回结果</text>
+    <text x="916" y="986" font-size="15" font-weight="400" text-anchor="end" fill="#40536a">03 将 T 标记为 completed，用户通过 01 获取结果文件 ID 和下载地址</text>
+    <path d="M75 1034 H230" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="152.5" y="1025" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">查询 T</text>
+    <path d="M230 1034 H390" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="310.0" y="1025" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">读取任务状态</text>
+    <path d="M75 1073 H230" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="152.5" y="1064" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">申请下载</text>
+    <path d="M230 1073 H558" stroke="#257de0" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <text x="394.0" y="1064" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">根据结果文件 ID 签发下载地址</text>
+    <path d="M883 1116 H75" stroke="#f47230" stroke-width="2.4" fill="none" stroke-linejoin="round" marker-end="url(#file)"/>
+    <text x="479.0" y="1107" font-size="16" font-weight="500" text-anchor="middle" fill="#172639">GET  ·  下载整份转写 JSON</text>
+  </g>
+</svg>
