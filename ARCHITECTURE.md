@@ -99,7 +99,7 @@
 
 - **下发切片间隔。** [03 的消息结构](03_taskService/internal/distributor/rabbitmq.go#L21) 还未包含 `segment_seconds`。[06](06_transcodeService/internal/worker/worker.go#L78) 收到的默认值是 0，所以普通请求不会触发切片。
 - **自动触发派发。** `CompleteSegments` 成功后，父任务变为 `transcribe-long / pending`。目前测试显式调用 `DispatchSegments`，正常入口还没接上这一步。
-- **合并结果。** 进入 `merge / pending` 后，还需要按编号合并、校正时间戳、去重并生成最终文件。例如第 3 片从原录音第 238 秒开始，这片第 7 秒的一句话应放回原录音第 245 秒。合并结果确认后再完成 `T`。
+- **接入合并。** 04 的 `Merge` 函数已能按编号合并并校正时间戳。例如第 3 片从第 238 秒开始，片内第 7 秒的一句话会放回原录音第 245 秒。相邻切片有重叠时，仅去掉后一片开头与前一片文字和起止时间都相同、且能与全文对齐的字幕。当前还没有 Worker 在 `merge / pending` 后读取各片 JSON、调用 `Merge` 并上传最终文件。确认最终文件后才能完成 `T`。
 
 共用一个 `transcribe` 队列、混合使用 CPU、GPU 和付费 API 是后续设想。当前代码仍区分长短队列。能否混用取决于该队列中的每条消息是否都允许交给任意消费者，例如有些录音可能要求仅在本地处理。
 
@@ -156,6 +156,7 @@
 | 第 4 片派发失败后继续 | [DispatchSegments](03_taskService/internal/service/dispatch.go#L12) · [逐片提交](03_taskService/internal/meta/dispatch.go#L16) | [TestDispatchSegments_Retry](03_taskService/internal/meta/dispatch_segments_integration_test.go#L20) |
 | 第 3 片最先完成 | [04 上报](04_transcriberService/internal/reporter/reporter.go#L22) · [03 接收](03_taskService/internal/service/segments.go#L58) · [查库和写状态](03_taskService/internal/meta/segments.go#L116) | [第 3 片先完成](03_taskService/internal/meta/report_segment_integration_test.go#L22) · [重试](03_taskService/internal/meta/report_segment_integration_test.go#L73) · [失败](03_taskService/internal/meta/report_segment_integration_test.go#L142) |
 | 最后一片完成 | [UpdateSegmentStatus](03_taskService/internal/meta/segments.go#L127) | [乱序与重复上报](03_taskService/internal/meta/merge_ready_integration_test.go#L16) · [最后两片同时完成](03_taskService/internal/meta/merge_ready_integration_test.go#L82) |
+| 合并各片转写结果 | [Merge](04_transcriberService/internal/transcript/merge.go#L18) | [顺序和时间戳](04_transcriberService/internal/transcript/merge_test.go#L9) · [重叠处重复识别](04_transcriberService/internal/transcript/merge_test.go#L55) |
 
 ### 只跑一次派发和上报测试
 

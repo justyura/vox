@@ -1,0 +1,103 @@
+package transcript
+
+import (
+	"slices"
+	"testing"
+)
+
+// 06 在第 117.6 秒的静音处切开录音。第 2 片先转写完，两片没有重叠。
+func TestMerge_RestoresTimeline(t *testing.T) {
+	first := Part{
+		Index: 0, StartMS: 0, EndMS: 117_600,
+		Result: Result{
+			Text: "Ready?",
+			Segments: []Segment{
+				{StartMS: 115_000, EndMS: 116_500, Text: "Ready?"},
+			},
+		},
+	}
+	second := Part{
+		Index: 1, StartMS: 117_600, EndMS: 240_000,
+		Result: Result{
+			Text: "Yes. Let's go.",
+			Segments: []Segment{
+				{StartMS: 400, EndMS: 900, Text: "Yes."},
+				{StartMS: 7_000, EndMS: 8_500, Text: "Let's go."},
+			},
+		},
+	}
+
+	parts := []Part{second, first}
+	got, err := Merge(parts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 重试时还要用原始切片，不能把时间偏移再加一次。
+	if parts[0].Index != 1 || parts[0].Result.Segments[0].StartMS != 400 {
+		t.Error("合并不应修改输入顺序或片内时间戳")
+	}
+	if got.Text != "Ready? Yes. Let's go." {
+		t.Errorf("全文应按录音顺序拼接，实际为 %q", got.Text)
+	}
+
+	// 第 2 片的第 7 秒，对应原录音的第 124.6 秒。每句话的起止时间都要换算。
+	want := []Segment{
+		{StartMS: 115_000, EndMS: 116_500, Text: "Ready?"},
+		{StartMS: 118_000, EndMS: 118_500, Text: "Yes."},
+		{StartMS: 124_600, EndMS: 126_100, Text: "Let's go."},
+	}
+	if !slices.Equal(got.Segments, want) {
+		t.Errorf("字幕应使用原录音的时间戳\n实际 %+v\n期望 %+v", got.Segments, want)
+	}
+}
+
+// 两片在 118～122 秒重叠。第 119 秒的 Yes. 被识别了两次，第 125 秒又说了一次。
+func TestMerge_OverlappingSpeech(t *testing.T) {
+	first := Part{
+		Index: 0, StartMS: 0, EndMS: 122_000,
+		Result: Result{
+			Text: "Ready? Yes.",
+			Segments: []Segment{
+				{StartMS: 116_000, EndMS: 117_000, Text: "Ready?"},
+				{StartMS: 119_000, EndMS: 120_000, Text: "Yes."},
+			},
+		},
+	}
+	second := Part{
+		Index: 1, StartMS: 118_000, EndMS: 240_000,
+		Result: Result{
+			Text: "Yes. Yes.",
+			Segments: []Segment{
+				{StartMS: 1_000, EndMS: 2_000, Text: "Yes."},
+				{StartMS: 7_000, EndMS: 8_000, Text: "Yes."},
+			},
+		},
+	}
+
+	got, err := Merge([]Part{first, second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Segment{
+		{StartMS: 116_000, EndMS: 117_000, Text: "Ready?"},
+		{StartMS: 119_000, EndMS: 120_000, Text: "Yes."},
+		{StartMS: 125_000, EndMS: 126_000, Text: "Yes."},
+	}
+	if got.Text != "Ready? Yes. Yes." || !slices.Equal(got.Segments, want) {
+		t.Errorf("只应去掉重叠处重复识别的那句，实际 %+v", got)
+	}
+}
+
+func TestMerge_InvalidParts(t *testing.T) {
+	first := Part{Index: 0, StartMS: 0, EndMS: 1_000}
+	for name, parts := range map[string][]Part{
+		"没有切片":   nil,
+		"重复编号":   {first, first},
+		"缺少中间一片": {first, {Index: 2, StartMS: 2_000, EndMS: 3_000}},
+		"时间范围倒置": {{Index: 0, StartMS: 1_000, EndMS: 500}},
+	} {
+		if _, err := Merge(parts); err == nil {
+			t.Errorf("%s 时不应生成转写稿", name)
+		}
+	}
+}
