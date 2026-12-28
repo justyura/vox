@@ -10,6 +10,8 @@ import (
 
 type Store interface {
 	DispatchNextSegment(ctx context.Context, taskID uuid.UUID, send func(model.SegmentJob) error) (bool, error)
+	GetSegmentState(ctx context.Context, segmentID uuid.UUID) (model.SegmentState, error)
+	UpdateSegmentStatus(ctx context.Context, segmentID uuid.UUID, stage, status string) error
 	SegmentFileIDs(ctx context.Context, taskID uuid.UUID) ([]uuid.UUID, error)
 	FinishSegmentUploads(ctx context.Context, taskID uuid.UUID, files []uuid.UUID, at time.Time) (bool, error)
 	PrepareSegments(ctx context.Context, taskID uuid.UUID, segments []model.Segment) (uuid.UUID, []model.SegmentUpload, error)

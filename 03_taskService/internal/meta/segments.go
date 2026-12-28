@@ -112,6 +112,28 @@ func matchSegmentUploads(ctx context.Context, tx pgx.Tx, taskID uuid.UUID, segme
 	return uploads, nil
 }
 
+// FOR SHARE 等待这片的派发事务提交。查询结束即释放锁，向 02 确认文件时不持锁。
+func (p *Postgres) GetSegmentState(ctx context.Context, segmentID uuid.UUID) (model.SegmentState, error) {
+	var part model.SegmentState
+	err := p.conn.QueryRow(ctx, `
+		SELECT t.user_id, s.result_file_id, s.status, t.stage, t.status
+		FROM task_segments s JOIN tasks t ON t.id = s.task_id
+		WHERE s.id = $1 FOR SHARE OF s`, segmentID).
+		Scan(&part.UserID, &part.ResultFileID, &part.Status, &part.ParentStage, &part.ParentStatus)
+	return part, err
+}
+
+// 确认文件期间可能有其他上报先完成。写入时再次核对状态，避免迟到的消息覆盖结果。
+func (p *Postgres) UpdateSegmentStatus(ctx context.Context, segmentID uuid.UUID, stage, status string) error {
+	_, err := p.conn.Exec(ctx, `
+		UPDATE task_segments s SET status = $3
+		FROM tasks t
+		WHERE s.id = $1 AND s.status IN ('dispatched', 'processing')
+		  AND t.id = s.task_id AND t.stage = $2 AND t.status NOT IN ('completed', 'failed')`,
+		segmentID, stage, status)
+	return err
+}
+
 func (p *Postgres) SegmentFileIDs(ctx context.Context, taskID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := p.conn.Query(ctx, `SELECT input_file_id FROM task_segments WHERE task_id=$1 ORDER BY segment_index`, taskID)
 	if err != nil {

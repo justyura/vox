@@ -284,6 +284,14 @@ func (*fakeStore) DispatchNextSegment(context.Context, uuid.UUID, func(model.Seg
 	panic("unexpected DispatchNextSegment")
 }
 
+func (*fakeStore) GetSegmentState(context.Context, uuid.UUID) (model.SegmentState, error) {
+	panic("unexpected GetSegmentState")
+}
+
+func (*fakeStore) UpdateSegmentStatus(context.Context, uuid.UUID, string, string) error {
+	panic("unexpected UpdateSegmentStatus")
+}
+
 type fakeStore struct {
 	tasks map[uuid.UUID]model.Task
 }

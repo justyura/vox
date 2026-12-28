@@ -123,6 +123,28 @@ func checkSegments(t *testing.T, ctx context.Context, store *Postgres, taskID uu
 	return ids
 }
 
+// 直接查库，核对 04 上报后每个子任务的状态和结果文件。
+type StoredSegment struct {
+	ID           uuid.UUID
+	ResultFileID uuid.UUID
+	Status       string
+}
+
+func ReadTestSegments(t *testing.T, ctx context.Context, store *Postgres, taskID uuid.UUID) []StoredSegment {
+	t.Helper()
+	rows, err := store.conn.Query(ctx, `
+		SELECT id, result_file_id, status FROM task_segments
+		WHERE task_id = $1 ORDER BY segment_index`, taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	segments, err := pgx.CollectRows(rows, pgx.RowToStructByPos[StoredSegment])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return segments
+}
+
 // 默认用临时 Docker 容器，也可以通过 TEST_DATABASE_URL 指定测试库。每次使用独立 schema。
 func NewTestPostgres(t *testing.T, ctx context.Context) *Postgres {
 	t.Helper()

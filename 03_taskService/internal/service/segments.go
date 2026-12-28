@@ -53,6 +53,33 @@ func validateSegments(segments []model.Segment) error {
 	return nil
 }
 
+var ErrSegmentResultEmpty = errors.New("segment result file is empty")
+
+func (t *TaskServer) reportSegment(ctx context.Context, segmentID uuid.UUID, stage, status string) error {
+	part, err := t.st.GetSegmentState(ctx, segmentID)
+	if err != nil {
+		return err
+	}
+	if stage != part.ParentStage || part.ParentStatus == model.StatusCompleted || part.ParentStatus == model.StatusFailed {
+		return nil
+	}
+	if part.Status != model.StatusDispatched && part.Status != model.StatusProcessing {
+		return nil
+	}
+
+	// 只确认本片的转写结果。父任务要等所有切片合并后才能完成。
+	if status == model.StatusCompleted {
+		size, err := t.fc.Complete(ctx, part.UserID, part.ResultFileID)
+		if err != nil {
+			return err
+		}
+		if size <= 0 {
+			return ErrSegmentResultEmpty
+		}
+	}
+	return t.st.UpdateSegmentStatus(ctx, segmentID, stage, status)
+}
+
 var ErrSegmentsNotReady = errors.New("task has no prepared segments or is not ready for confirmation")
 
 func (t *TaskServer) CompleteSegments(ctx context.Context, taskID uuid.UUID) error {

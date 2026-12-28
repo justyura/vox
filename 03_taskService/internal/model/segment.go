@@ -17,6 +17,15 @@ type SegmentUpload struct {
 	UploadURL string
 }
 
+// SegmentState 用于核对 04 的上报。文件归属和阶段由父任务决定。
+type SegmentState struct {
+	UserID       uuid.UUID
+	ResultFileID uuid.UUID
+	Status       string
+	ParentStage  string
+	ParentStatus string
+}
+
 // SegmentJob holds the IDs needed to sign URLs and send one segment to a worker.
 type SegmentJob struct {
 	SegmentID    uuid.UUID

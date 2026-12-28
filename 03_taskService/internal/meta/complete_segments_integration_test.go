@@ -87,6 +87,7 @@ func checkTaskStage(t *testing.T, ctx context.Context, store meta.Store, parent 
 type segmentFiles struct {
 	uploadFiles
 	missing         string
+	empty           string
 	checkedMissing  bool
 	callsToComplete int
 	confirmed       map[string]bool
@@ -107,6 +108,9 @@ func (f *segmentFiles) CompleteUpload(_ context.Context, req *filepb.CompleteUpl
 	if req.FileId == f.missing {
 		f.checkedMissing = true
 		return nil, status.Error(codes.FailedPrecondition, "upload incomplete")
+	}
+	if req.FileId == f.empty {
+		return &filepb.CompleteUploadReply{Size: 0}, nil
 	}
 	f.confirmed[req.FileId] = true
 	return &filepb.CompleteUploadReply{Size: 3904078}, nil

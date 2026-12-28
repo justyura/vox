@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/justyura/vox/03_taskService/internal/distributor"
 	client "github.com/justyura/vox/03_taskService/internal/fileclient"
 	"github.com/justyura/vox/03_taskService/internal/meta"
@@ -70,6 +71,10 @@ func (t *TaskServer) GetTask(ctx context.Context, taskID uuid.UUID) (model.Task,
 func (t *TaskServer) ReportStage(ctx context.Context, jobID uuid.UUID, reportedStage, status string) error {
 	reportedAt := time.Now()
 	task, err := t.st.Get(ctx, jobID)
+	// 04 原样回传消息里的 job_id，切片消息用的是子任务 ID。
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t.reportSegment(ctx, jobID, reportedStage, status)
+	}
 	if err != nil {
 		return err
 	}

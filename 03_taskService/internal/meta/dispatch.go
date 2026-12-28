@@ -28,9 +28,10 @@ func (p *Postgres) DispatchNextSegment(ctx context.Context, taskID uuid.UUID, se
 			return ErrSegmentDispatchNotReady
 		}
 
+		// 04 可能在派发事务提交前就上报。锁住当前切片，让上报读到派发后的状态。
 		err = tx.QueryRow(ctx, `
 			SELECT id, input_file_id, result_file_id FROM task_segments
-			WHERE task_id=$1 AND status=$2 ORDER BY segment_index LIMIT 1`, taskID, model.StatusPending).
+			WHERE task_id=$1 AND status=$2 ORDER BY segment_index LIMIT 1 FOR UPDATE`, taskID, model.StatusPending).
 			Scan(&job.SegmentID, &job.InputFileID, &job.ResultFileID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil

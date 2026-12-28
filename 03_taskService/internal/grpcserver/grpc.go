@@ -94,7 +94,13 @@ func (gs *GRPCServer) UpdateStatus(ctx context.Context, req *taskpb.UpdateStatus
 	default:
 		return nil, status.Error(codes.InvalidArgument, "invalid stage")
 	}
-	if err := gs.ts.ReportStage(ctx, taskID, req.Stage, req.Status); err != nil {
+	err = gs.ts.ReportStage(ctx, taskID, req.Stage, req.Status)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil, status.Error(codes.NotFound, "task or segment not found")
+	case errors.Is(err, service.ErrSegmentResultEmpty):
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	case err != nil:
 		return nil, err
 	}
 	return &taskpb.UpdateStatusResponse{}, nil
