@@ -4,6 +4,7 @@ package meta_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -86,6 +87,7 @@ func checkTaskStage(t *testing.T, ctx context.Context, store meta.Store, parent 
 
 type segmentFiles struct {
 	uploadFiles
+	mu              sync.Mutex
 	missing         string
 	empty           string
 	checkedMissing  bool
@@ -101,6 +103,9 @@ func newSegmentFiles(parent *model.Task) *segmentFiles {
 }
 
 func (f *segmentFiles) CompleteUpload(_ context.Context, req *filepb.CompleteUploadRequest, _ ...grpc.CallOption) (*filepb.CompleteUploadReply, error) {
+	// 多个 04 可以同时确认各自的结果文件。
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.callsToComplete++
 	if req.UserId != f.owner || f.names[req.FileId] == "" {
 		return nil, status.Error(codes.NotFound, "unknown segment file")

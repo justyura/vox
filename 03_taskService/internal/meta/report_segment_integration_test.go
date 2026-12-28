@@ -165,6 +165,21 @@ func TestReportSegment_Failed(t *testing.T) {
 		t.Errorf("第 1 片应为 failed，得到 %s", parts[0].Status)
 	}
 	checkTaskStage(t, ctx, store, parent, "transcribe-long", model.StatusPending)
+
+	// 即使其余 4 片全部成功，第 1 片失败仍然会阻止合并。
+	for _, msg := range messages[1:] {
+		if err := reportCompleted(ctx, reports, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkTaskStage(t, ctx, store, parent, "transcribe-long", model.StatusPending)
+}
+
+func reportCompleted(ctx context.Context, reports taskpb.TaskManagerClient, msg segmentMessage) error {
+	_, err := reports.UpdateStatus(ctx, &taskpb.UpdateStatusRequest{
+		TaskId: msg.id.String(), Stage: msg.route, Status: model.StatusCompleted,
+	})
+	return err
 }
 
 func dispatchFiveSegments(t *testing.T, ctx context.Context, store meta.Store, parent *model.Task, files *segmentFiles) []segmentMessage {

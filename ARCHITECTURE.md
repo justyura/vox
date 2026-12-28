@@ -10,7 +10,7 @@
 | 为什么第 3 片完成了，用户还拿不到结果？ | [任务 ID、文件 ID 和状态](#state) |
 | 怎么找到实现，验证自己的理解？ | [代码和测试](#code) |
 
-**当前进度**　普通请求仍走整段转写。切片准备、上传确认、逐片派发和单片结果上报已有实现和测试。普通消息还没有下发切片间隔，确认上传后也没有自动派发。收齐结果、合并和完成父任务仍待实现。
+**当前进度**　普通请求仍走整段转写。切片流程已能逐片派发、接收转写结果，并在所有切片完成后让父任务进入 `merge / pending`（等待合并）。普通消息还没有下发切片间隔，确认上传后也没有自动派发。生成整份转写稿和完成父任务仍待实现。
 
 <a id="services"></a>
 
@@ -73,7 +73,7 @@
 
 下面用 `T` 表示父任务，`S1` 到 `S5` 表示 5 个切片的子任务 ID。实际 ID 是 UUID。**虚线框标出当前流程的断点**，实线部分可以通过测试单独验证。
 
-![切片转写流程。06 切出五份 WAV，03 登记并派发。第 3 片先完成，仅自己的状态发生变化。下发间隔、自动派发和最终合并尚未接通。](docs/architecture/segmented-audio.svg)
+![切片转写流程。06 切出五份 WAV，03 登记并派发。第 3 片先完成，等全部 5 片都完成后，父任务进入等待合并阶段。下发间隔、自动派发和最终合并尚未接通。](docs/architecture/segmented-audio.svg)
 
 ### 06 怎么选切点？
 
@@ -89,11 +89,17 @@
 3. **03 逐片派发。** `DispatchSegments` 按编号取待派发的切片，为每片准备独立的 WAV 下载地址和 JSON 上传地址，把 `S1` 到 `S5` 分别作为 `job_id` 发往 `transcribe-long`。03 按顺序发消息，多个 04 可以同时处理，完成顺序不受发送顺序限制。
 4. **04 按切片 ID 上报。** 如果 `S3` 最先完成，04 将 `S3` 放在 `UpdateStatus.task_id` 里。03 查到这片对应的结果文件，向 02 确认文件非空，只把 `S3` 标记为 `completed`。
 
+### 03 怎么知道结果收齐了？
+
+假设按 `S5 → S1 → S3 → S4 → S3` 的顺序收到 5 次完成上报。`S3` 重复了，`S2` 还没完成，父任务继续等。等 `S2` 完成，03 查到 `T` 名下每一片都是 `completed`，才把 `T` 切换到 `merge / pending`。
+
+如果最后两片同时上报，03 会先向 02 确认各自的结果文件，再在数据库事务里锁住同一条父任务记录。后一个事务能看到前一个事务提交的结果。其他录音的切片可以独立上报。
+
 ### 还差哪几步才能交付一份完整转写稿？
 
 - **下发切片间隔。** [03 的消息结构](03_taskService/internal/distributor/rabbitmq.go#L21) 还未包含 `segment_seconds`。[06](06_transcodeService/internal/worker/worker.go#L78) 收到的默认值是 0，所以普通请求不会触发切片。
 - **自动触发派发。** `CompleteSegments` 成功后，父任务变为 `transcribe-long / pending`。目前测试显式调用 `DispatchSegments`，正常入口还没接上这一步。
-- **汇总与合并。** 03 还需要判断所有切片是否完成，处理失败切片，按编号合并、校正时间戳、去重并生成最终文件。例如第 3 片从原录音第 238 秒开始，这片第 7 秒的一句话应放回原录音第 245 秒。合并结果确认后再完成 `T`。
+- **合并结果。** 进入 `merge / pending` 后，还需要按编号合并、校正时间戳、去重并生成最终文件。例如第 3 片从原录音第 238 秒开始，这片第 7 秒的一句话应放回原录音第 245 秒。合并结果确认后再完成 `T`。
 
 共用一个 `transcribe` 队列、混合使用 CPU、GPU 和付费 API 是后续设想。当前代码仍区分长短队列。能否混用取决于该队列中的每条消息是否都允许交给任意消费者，例如有些录音可能要求仅在本地处理。
 
@@ -118,10 +124,10 @@
 | 对象 | 正常路径 | 收到 `completed` 的含义 |
 |---|---|---|
 | 整段任务 `T` | `transcode` → `transcribe-long` 或 `transcribe-short` | 转码完成后进入转写，转写完成并确认结果后才结束任务。 |
-| 切片父任务 `T` | `transcode / processing` → `transcribe-long / pending` | `CompleteSegments` 只表示 WAV 全部上传且已核实。当前单片上报不会推进父任务。 |
-| 切片 `S3` | `pending` → `dispatched` → `processing` → `completed` 或 `failed` | 只记录这一片。允许从 `dispatched` 直接上报完成。确认失败时保持原状态，可再次上报。 |
+| 切片父任务 `T` | `transcode / processing` → `transcribe-long / pending` → `merge / pending` | WAV 全部确认后等待转写。所有切片的转写结果都确认后等待合并。 |
+| 切片 `S3` | `pending` → `dispatched` → `processing` → `completed` 或 `failed` | 这片的 JSON 已由 02 确认为非空。允许从 `dispatched` 直接上报完成。确认失败时保持原状态，可再次上报。 |
 
-`S3` 的 WAV 已经上传成功、`S3` 已完成转写、`T` 已生成最终结果，是三个不同的时间点。**即使 5 片都完成，当前代码也不会自动完成父任务。**
+`stage` 表示正在做哪一步，`status` 表示这一步的进度。[任务状态](03_taskService/internal/model/task.go#L9)实际使用 5 种，另有一个预留值 `retring`。**`merge / pending` 表示 5 份结果已收齐，整份转写稿尚未生成。** 父任务的 `finished_at` 仍为空。
 
 ### 中途出错，哪些工作可以重试？
 
@@ -138,7 +144,7 @@
 
 ## 5. 代码和测试
 
-想复习一段逻辑，可以先读右侧的测试看预期结果，再看左侧的实现。只想弄懂最近一次改动，先看“第 3 片最先完成”这一行。
+想复习一段逻辑，可以先读右侧的测试看预期结果，再看左侧的实现。想知道父任务何时进入等待合并阶段，先看“最后一片完成”这一行。
 
 | 想理解的行为 | 实现入口 | 对应测试 |
 |---|---|---|
@@ -146,9 +152,10 @@
 | 一次整段转写如何走完 | [CreateTask](03_taskService/internal/service/task.go#L27) · [ReportStage](03_taskService/internal/service/task.go#L71) | [TestTranscriptionCompletes](e2e/task_test.go#L16) · [阶段耗时](03_taskService/internal/service/task_timing_test.go#L14) |
 | 定位静音、保留上下文 | [FindSplitPoints](06_transcodeService/internal/normalizer/split_points.go#L24) · [SplitAt](06_transcodeService/internal/normalizer/split_at.go#L21) | [寻找切点](06_transcodeService/internal/normalizer/split_points_test.go#L10) · [切片内容](06_transcodeService/internal/normalizer/split_at_test.go#L10) |
 | 重试复用切片和文件 ID | [PrepareSegments](03_taskService/internal/service/segments.go#L14) · [02 重新签名](02_fileService/internal/service/service.go#L44) | [清单重试](03_taskService/internal/meta/prepare_segments_integration_test.go#L27) · [并发创建](03_taskService/internal/meta/segments_integration_test.go#L44) |
-| 只在齐备后推进父任务 | [06 上传](06_transcodeService/internal/worker/worker.go#L90) · [CompleteSegments](03_taskService/internal/service/segments.go#L85) | [上传失败](06_transcodeService/internal/worker/segments_test.go#L124) · [缺片和补传](03_taskService/internal/meta/complete_segments_integration_test.go#L20) |
+| 确认所有 WAV 后进入转写 | [06 上传](06_transcodeService/internal/worker/worker.go#L90) · [CompleteSegments](03_taskService/internal/service/segments.go#L85) | [上传失败](06_transcodeService/internal/worker/segments_test.go#L124) · [缺片和补传](03_taskService/internal/meta/complete_segments_integration_test.go#L21) |
 | 第 4 片派发失败后继续 | [DispatchSegments](03_taskService/internal/service/dispatch.go#L12) · [逐片提交](03_taskService/internal/meta/dispatch.go#L16) | [TestDispatchSegments_Retry](03_taskService/internal/meta/dispatch_segments_integration_test.go#L20) |
 | 第 3 片最先完成 | [04 上报](04_transcriberService/internal/reporter/reporter.go#L22) · [03 接收](03_taskService/internal/service/segments.go#L58) · [查库和写状态](03_taskService/internal/meta/segments.go#L116) | [第 3 片先完成](03_taskService/internal/meta/report_segment_integration_test.go#L22) · [重试](03_taskService/internal/meta/report_segment_integration_test.go#L73) · [失败](03_taskService/internal/meta/report_segment_integration_test.go#L142) |
+| 最后一片完成 | [UpdateSegmentStatus](03_taskService/internal/meta/segments.go#L127) | [乱序与重复上报](03_taskService/internal/meta/merge_ready_integration_test.go#L16) · [最后两片同时完成](03_taskService/internal/meta/merge_ready_integration_test.go#L82) |
 
 ### 只跑一次派发和上报测试
 

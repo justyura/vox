@@ -24,6 +24,10 @@ func (p *Postgres) DispatchNextSegment(ctx context.Context, taskID uuid.UUID, se
 		if err != nil {
 			return err
 		}
+		// 最后一片可能在派发循环再次检查之前就已完成。
+		if stage == "merge" {
+			return nil
+		}
 		if stage != "transcribe-long" || status != model.StatusPending {
 			return ErrSegmentDispatchNotReady
 		}

@@ -125,13 +125,39 @@ func (p *Postgres) GetSegmentState(ctx context.Context, segmentID uuid.UUID) (mo
 
 // 确认文件期间可能有其他上报先完成。写入时再次核对状态，避免迟到的消息覆盖结果。
 func (p *Postgres) UpdateSegmentStatus(ctx context.Context, segmentID uuid.UUID, stage, status string) error {
-	_, err := p.conn.Exec(ctx, `
+	const update = `
 		UPDATE task_segments s SET status = $3
 		FROM tasks t
 		WHERE s.id = $1 AND s.status IN ('dispatched', 'processing')
-		  AND t.id = s.task_id AND t.stage = $2 AND t.status NOT IN ('completed', 'failed')`,
-		segmentID, stage, status)
-	return err
+		  AND t.id = s.task_id AND t.stage = $2 AND t.status NOT IN ('completed', 'failed')`
+	if status != model.StatusCompleted {
+		_, err := p.conn.Exec(ctx, update, segmentID, stage, status)
+		return err
+	}
+
+	return pgx.BeginFunc(ctx, p.conn, func(tx pgx.Tx) error {
+		// 同一任务的完成上报先锁父任务，避免最后两片同时检查时都看不到对方的提交。
+		var taskID uuid.UUID
+		err := tx.QueryRow(ctx, `
+			SELECT t.id FROM tasks t JOIN task_segments s ON s.task_id = t.id
+			WHERE s.id = $1 FOR UPDATE OF t`, segmentID).Scan(&taskID)
+		if err != nil {
+			return err
+		}
+		result, err := tx.Exec(ctx, update, segmentID, stage, status)
+		if err != nil || result.RowsAffected() == 0 {
+			return err
+		}
+
+		// 按切片记录判断是否收齐。只切换阶段，等合并成功后再结束父任务。
+		_, err = tx.Exec(ctx, `
+			UPDATE tasks SET stage = 'merge'
+			WHERE id = $1 AND stage = 'transcribe-long' AND status = 'pending'
+			  AND NOT EXISTS (
+				  SELECT 1 FROM task_segments WHERE task_id = $1 AND status <> 'completed'
+			  )`, taskID)
+		return err
+	})
 }
 
 func (p *Postgres) SegmentFileIDs(ctx context.Context, taskID uuid.UUID) ([]uuid.UUID, error) {

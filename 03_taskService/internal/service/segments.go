@@ -95,7 +95,7 @@ func (t *TaskServer) CompleteSegments(ctx context.Context, taskID uuid.UUID) err
 		return ErrSegmentsNotReady
 	}
 	// 首次确认已成功，但 06 没收到响应。不要再向 02 确认或重置父任务状态。
-	if task.Stage == "transcribe-long" {
+	if segmentUploadsConfirmed(task.Stage) {
 		return nil
 	}
 	if task.Stage != "transcode" || task.Status != model.StatusProcessing {
@@ -123,8 +123,12 @@ func (t *TaskServer) CompleteSegments(ctx context.Context, taskID uuid.UUID) err
 	if err != nil {
 		return err
 	}
-	if current.Stage != "transcribe-long" {
+	if !segmentUploadsConfirmed(current.Stage) {
 		return ErrSegmentsNotReady
 	}
 	return nil
+}
+
+func segmentUploadsConfirmed(stage string) bool {
+	return stage == "transcribe-long" || stage == "merge"
 }

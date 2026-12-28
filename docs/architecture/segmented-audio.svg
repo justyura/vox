@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1148" viewBox="0 0 960 1148" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1257" viewBox="0 0 960 1257" role="img" aria-labelledby="title desc">
   <title id="title">切片转写  ·  从一个父任务到五个子任务</title>
-  <desc id="desc">普通消息未携带切片间隔。启用后 06 切片，03 登记并确认，逐片派发，04 以切片 ID 上报，03 记录结果。自动触发派发和最终合并尚未接通。</desc>
+  <desc id="desc">普通消息未携带切片间隔。启用后 06 切片，03 登记并确认，逐片派发，04 以切片 ID 上报。03 收齐 5 份结果后将父任务标记为等待合并。自动触发派发和最终合并尚未接通。</desc>
   <defs>
     <marker id="blue" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#257de0"/></marker>
     <marker id="file" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#f47230"/></marker>
     <marker id="ink" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#40536a"/></marker>
   </defs>
-  <rect width="960" height="1148" fill="#fff" rx="16"/>
+  <rect width="960" height="1257" fill="#fff" rx="16"/>
   <g font-family="Arial, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#172639">
     <rect x="32" y="25" width="5" height="52" rx="2" fill="#257de0" stroke="none" stroke-width="1.5"/>
     <text x="52" y="47" font-size="26" font-weight="700" text-anchor="start" fill="#172639">切片转写  ·  从一个父任务到五个子任务</text>
@@ -86,10 +86,14 @@
     <rect x="32" y="902" width="896" height="77" rx="10" fill="#f5f8fc" stroke="#cbd7e5" stroke-width="1.5"/>
     <text x="53" y="934" font-size="19" font-weight="700" text-anchor="start" fill="#172639">04 用 S3 上报完成，03 向 02 确认这一片的 JSON</text>
     <text x="53" y="962" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">此时仅 S3 完成，其他 4 片状态不变。父任务 T 仍为 transcribe-long / pending。</text>
-    <path d="M480 980 V1008" stroke="#40536a" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#ink)" stroke-dasharray="6 5"/>
-    <rect x="32" y="1011" width="896" height="102" rx="10" fill="#fff" stroke="#40536a" stroke-width="1.5" stroke-dasharray="7 5"/>
-    <text x="53" y="1045" font-size="19" font-weight="700" text-anchor="start" fill="#172639">待实现  /  03 收齐五份结果后，合并为一份转写稿</text>
-    <text x="53" y="1074" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">按切片顺序将时间戳换算到整段录音上，去掉重叠处的重复内容，写入最终 JSON。</text>
-    <text x="53" y="1098" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">完成父任务 T，用户按原来的方式查询和下载。</text>
+    <path d="M480 980 V1008" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
+    <rect x="32" y="1011" width="896" height="77" rx="10" fill="#f5f8fc" stroke="#257de0" stroke-width="1.5"/>
+    <text x="53" y="1043" font-size="19" font-weight="700" text-anchor="start" fill="#172639">5 片全部完成后，03 将父任务 T 切换到 merge / pending</text>
+    <text x="53" y="1071" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">每片都要有已确认的结果。重复上报只算一片，任何一片失败都会阻止合并。</text>
+    <path d="M480 1089 V1117" stroke="#40536a" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#ink)" stroke-dasharray="6 5"/>
+    <rect x="32" y="1120" width="896" height="102" rx="10" fill="#fff" stroke="#40536a" stroke-width="1.5" stroke-dasharray="7 5"/>
+    <text x="53" y="1154" font-size="19" font-weight="700" text-anchor="start" fill="#172639">待实现  /  将五份结果合并为一份转写稿</text>
+    <text x="53" y="1183" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">按切片顺序将时间戳换算到整段录音上，去掉重叠处的重复内容，写入最终 JSON。</text>
+    <text x="53" y="1207" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">确认最终文件后完成父任务 T，用户按原来的方式查询和下载。</text>
   </g>
 </svg>

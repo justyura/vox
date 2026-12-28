@@ -304,7 +304,7 @@ curl -X POST http://localhost:8081/api/v1/files/$FILE_ID/complete \
 |---|---|
 | task_id | 任务 ID |
 | type | 用户请求的类型（`transcribe`） |
-| stage | 当前所处阶段：`transcode` / `transcribe-short` / `transcribe-long` |
+| stage | 当前阶段，可取 `transcode`、`transcribe-short`、`transcribe-long` 或 `merge`（切片转写结果已收齐，等待合并） |
 | user_id | 所属用户 |
 | input_file_id | 输入文件 ID |
 | output_file_id | 当前阶段的输出文件 ID（任务完成后即为最终转写结果文件，可直接用 `/download/:fileid` 获取） |
@@ -315,7 +315,7 @@ curl -X POST http://localhost:8081/api/v1/files/$FILE_ID/complete \
 
 | 状态 | 说明 |
 |---|---|
-| `pending` | 已创建，尚未投递 |
+| `pending` | 等待处理。切片父任务在 `transcribe-long` 阶段等待所有切片转写完成，在 `merge` 阶段等待合并 |
 | `dispatched` | 已投递到队列，等待 worker 处理 |
 | `processing` | worker 处理中 |
 | `completed` | 完成 |
@@ -353,7 +353,9 @@ CreateTask
                                            └─ 上报 completed → 任务标记 completed（记录 finished_at）
 ```
 
-Worker 状态上报：每个 worker 处理前上报 `processing`，失败上报 `failed`，成功上报 `completed`。任何阶段上报 `failed` 都会直接结束任务。
+Worker 处理前上报 `processing`，失败上报 `failed`，成功上报 `completed`。整段转写时，当前阶段上报失败会结束任务。
+
+[切片转写](../ARCHITECTURE.md#parts)时，04 用切片 ID 上报。单片失败会阻止合并，父任务仍为 `transcribe-long / pending`。全部切片完成后，03 将父任务切换到 `merge / pending`，此时尚未生成最终文件，`finished_at` 为空。
 
 ### 转写结果文件格式
 
@@ -374,7 +376,7 @@ Worker 状态上报：每个 worker 处理前上报 `processing`，失败上报 
 
 ### RabbitMQ 消息格式
 
-Exchange `vox.tasks`（direct，持久化），绑定三个持久队列：`transcode`、`transcribe-short`、`transcribe-long`，routing key 等于队列名（即 `stage`）。
+Exchange `vox.tasks`（direct，持久化）绑定三个持久队列，分别为 `transcode`、`transcribe-short`、`transcribe-long`，routing key 等于队列名。`merge` 是 03 内部的等待合并阶段，目前没有对应队列。
 
 消息体（JSON）：
 
@@ -464,7 +466,7 @@ curl -X POST http://localhost:8080/vocab/v1/extract \
 | GetTask | `GetTaskRequest{task_id}` | `GetTaskResponse{task}` | 查询单个任务 |
 | PrepareSegments | `PrepareSegmentsRequest{task_id, segments[]}` | `PrepareSegmentsResponse{segments[]}` | 仅处理转码中的任务。按顺序传入从 0 开始的 `index`、`start_ms`、`end_ms`，允许重叠，不允许留空隙。返回 `index`、`segment_id`、`file_id`、`upload_url`。重试复用 ID，切片方案变化返回 `FAILED_PRECONDITION`。 |
 | CompleteSegments | `CompleteSegmentsRequest{task_id}` | `CompleteSegmentsResponse{}` | 03 按已保存的清单向 02 确认各片。没有清单或尚未上传完成返回 `FAILED_PRECONDITION`。全部确认后进入 `transcribe-long` 的 `pending` 状态，重复确认返回成功。 |
-| UpdateStatus | `UpdateStatusRequest{task_id, status, stage}` | `UpdateStatusResponse{}` | Worker 必须上报 `stage`（`transcode`、`transcribe-short` 或 `transcribe-long`）和 `status`（`completed`、`failed` 或 `processing`）。非法值返回 `INVALID_ARGUMENT`。`task_id` 填消息中的 `job_id`，可以是整段任务 ID 或切片 ID。阶段不匹配时忽略上报。整段任务完成时确认产物，再推进阶段或结束任务。切片上报只更新该片，`completed` 需要 02 确认该片的结果文件非空。切片完成后忽略重复上报，父任务保持未完成。 |
+| UpdateStatus | `UpdateStatusRequest{task_id, status, stage}` | `UpdateStatusResponse{}` | Worker 必须上报 `stage`（`transcode`、`transcribe-short` 或 `transcribe-long`）和 `status`（`completed`、`failed` 或 `processing`）。非法值返回 `INVALID_ARGUMENT`。`task_id` 填消息中的 `job_id`，可以是整段任务 ID 或切片 ID。阶段不匹配时忽略上报。整段任务完成时确认产物，再推进阶段或结束任务。切片上报 `completed` 时，03 请 02 确认该片的结果文件非空，忽略已完成切片的重复上报。只有全部切片都为 `completed`，父任务才进入 `merge / pending`。 |
 | DeleteTasksByInput | `DeleteTasksByInputRequest{user_id, input_file_id}` | `DeleteTasksByInputResponse{}` | 删除某输入文件的全部任务及其产物文件；存在未结束任务 → `FAILED_PRECONDITION` |
 
 `Task` 消息字段：`task_id`、`type`、`user_id`、`input_file_id`、`output_file_id`、`status`、`created_at`、`finished_at`、`stage`（`google.protobuf.Timestamp`）。
