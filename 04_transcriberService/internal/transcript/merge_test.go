@@ -88,6 +88,75 @@ func TestMerge_OverlappingSpeech(t *testing.T) {
 	}
 }
 
+// 两片在 118～122 秒重叠。第一片把 Yes. 识别在原录音的 119～120 秒。
+func TestMerge_TimestampDrift(t *testing.T) {
+	yes := Segment{StartMS: 119_000, EndMS: 120_000, Text: "Yes."}
+	first := Part{
+		Index: 0, StartMS: 0, EndMS: 122_000,
+		Result: Result{Text: "Yes.", Segments: []Segment{yes}},
+	}
+
+	// 第二片从第 118 秒开始，第一句使用片内时间，后面还有一句完整的 Next.
+	merge := func(t *testing.T, opening Segment) Result {
+		t.Helper()
+		second := Part{
+			Index: 1, StartMS: 118_000, EndMS: 240_000,
+			Result: Result{
+				Text: opening.Text + " Next.",
+				Segments: []Segment{
+					opening,
+					{StartMS: 7_000, EndMS: 8_000, Text: "Next."},
+				},
+			},
+		}
+		got, err := Merge([]Part{first, second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	next := Segment{StartMS: 125_000, EndMS: 126_000, Text: "Next."}
+	t.Run("同一句开始晚了120毫秒且结束早了80毫秒", func(t *testing.T) {
+		got := merge(t, Segment{StartMS: 1_120, EndMS: 1_920, Text: "Yes."})
+		if got.Text != "Yes. Next." || !slices.Equal(got.Segments, []Segment{yes, next}) {
+			t.Errorf("同一句应只保留第一片的时间戳，实际 %+v", got)
+		}
+	})
+
+	t.Run("时间交并比恰好为60%时去重", func(t *testing.T) {
+		// 两句都长 1 秒，错开 250 毫秒，交集 750 毫秒，并集 1250 毫秒。
+		got := merge(t, Segment{StartMS: 1_250, EndMS: 2_250, Text: "Yes."})
+		if got.Text != "Yes. Next." || !slices.Equal(got.Segments, []Segment{yes, next}) {
+			t.Errorf("达到去重阈值时应只保留第一句，实际 %+v", got)
+		}
+	})
+
+	t.Run("时间交并比略低于60%时保留两句", func(t *testing.T) {
+		got := merge(t, Segment{StartMS: 1_251, EndMS: 2_251, Text: "Yes."})
+		later := Segment{StartMS: 119_251, EndMS: 120_251, Text: "Yes."}
+		if got.Text != "Yes. Yes. Next." || !slices.Equal(got.Segments, []Segment{yes, later, next}) {
+			t.Errorf("时间重合不足时不应删除字幕，实际 %+v", got)
+		}
+	})
+
+	t.Run("重叠区内又说了一次相同的话", func(t *testing.T) {
+		got := merge(t, Segment{StartMS: 2_300, EndMS: 3_300, Text: "Yes."})
+		repeat := Segment{StartMS: 120_300, EndMS: 121_300, Text: "Yes."}
+		if got.Text != "Yes. Yes. Next." || !slices.Equal(got.Segments, []Segment{yes, repeat, next}) {
+			t.Errorf("两次说话的时间没有重叠，应保留两句，实际 %+v", got)
+		}
+	})
+
+	t.Run("时间接近但文字不同", func(t *testing.T) {
+		got := merge(t, Segment{StartMS: 1_120, EndMS: 1_920, Text: "No."})
+		no := Segment{StartMS: 119_120, EndMS: 119_920, Text: "No."}
+		if got.Text != "Yes. No. Next." || !slices.Equal(got.Segments, []Segment{yes, no, next}) {
+			t.Errorf("不能只凭时间接近删掉不同的话，实际 %+v", got)
+		}
+	})
+}
+
 func TestMerge_InvalidParts(t *testing.T) {
 	first := Part{Index: 0, StartMS: 0, EndMS: 1_000}
 	for name, parts := range map[string][]Part{

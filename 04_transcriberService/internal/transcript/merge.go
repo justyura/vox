@@ -57,15 +57,29 @@ func (s Segment) shifted(offsetMS int64) Segment {
 	return s
 }
 
-// 只删后一片开头与前一片文字、起止时间都相同的字幕，保留说话人真正的重复。
+// temporalIoU 计算两句字幕在原录音上的时间交集占并集的比例。
+func temporalIoU(a, b Segment) float64 {
+	intersection := min(a.EndMS, b.EndMS) - max(a.StartMS, b.StartMS)
+	if intersection <= 0 {
+		return 0
+	}
+	union := max(a.EndMS, b.EndMS) - min(a.StartMS, b.StartMS)
+	return float64(intersection) / float64(union)
+}
+
+// 仅去掉后一片开头文字相同、时间高度重合的字幕，保留前一片的时间戳。
 func trimOverlap(previous, current *Part) Result {
+	const minIoU = 0.60 // 两句都长 1 秒时，最多允许错开 250 毫秒。
 	result := current.Result
 	for _, line := range previous.Result.Segments {
 		if len(result.Segments) == 0 {
 			break
 		}
 		first := result.Segments[0]
-		if line.shifted(previous.StartMS) != first.shifted(current.StartMS) {
+		if line.Text != first.Text {
+			continue
+		}
+		if temporalIoU(line.shifted(previous.StartMS), first.shifted(current.StartMS)) < minIoU {
 			continue
 		}
 		// 全文和字幕来自引擎的两个字段，无法对齐时保留原文。
