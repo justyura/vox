@@ -17,8 +17,16 @@ func NewGRPCClient(c filepb.FileManagerClient) *GRPCClient {
 	return &GRPCClient{c: c}
 }
 
+func (g *GRPCClient) Download(ctx context.Context, userID, fileID uuid.UUID) (string, error) {
+	reply, err := g.c.Download(ctx, &filepb.DownloadRequest{FileId: fileID.String(), UserId: userID.String()})
+	if err != nil {
+		return "", err
+	}
+	return reply.DownloadUrl, nil
+}
+
 func (g *GRPCClient) Request(ctx context.Context, userID, inputFileID uuid.UUID, resultFileName string) (string, string, uuid.UUID, error) {
-	dl, err := g.c.Download(ctx, &filepb.DownloadRequest{FileId: inputFileID.String(), UserId: userID.String()})
+	dl, err := g.Download(ctx, userID, inputFileID)
 	if err != nil {
 		return "", "", uuid.Nil, err
 	}
@@ -31,7 +39,7 @@ func (g *GRPCClient) Request(ctx context.Context, userID, inputFileID uuid.UUID,
 		return "", "", uuid.Nil, err
 	}
 
-	return dl.DownloadUrl, ul.UploadUrl, resultFileID, nil
+	return dl, ul.UploadUrl, resultFileID, nil
 }
 
 func (g *GRPCClient) SegmentUpload(ctx context.Context, userID, fileID uuid.UUID, name string) (string, error) {

@@ -280,6 +280,10 @@ func (s *fakeStore) PrepareSegments(context.Context, uuid.UUID, []model.Segment)
 	panic("unexpected PrepareSegments")
 }
 
+func (*fakeStore) DispatchNextSegment(context.Context, uuid.UUID, func(model.SegmentJob) error) (bool, error) {
+	panic("unexpected DispatchNextSegment")
+}
+
 type fakeStore struct {
 	tasks map[uuid.UUID]model.Task
 }
@@ -353,6 +357,10 @@ func (s *fakeStore) DeleteByInput(ctx context.Context, userID, inputFileID uuid.
 // fakeFiles：假的 02 服务。completeSize 是"完成上传"时返回的文件大小，deleted 记下删了哪些文件
 func (f *fakeFiles) SegmentUpload(context.Context, uuid.UUID, uuid.UUID, string) (string, error) {
 	panic("unexpected SegmentUpload")
+}
+
+func (*fakeFiles) Download(context.Context, uuid.UUID, uuid.UUID) (string, error) {
+	panic("unexpected Download")
 }
 
 type fakeFiles struct {

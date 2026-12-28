@@ -16,3 +16,12 @@ type SegmentUpload struct {
 	FileID    uuid.UUID
 	UploadURL string
 }
+
+// SegmentJob holds the IDs needed to sign URLs and send one segment to a worker.
+type SegmentJob struct {
+	SegmentID    uuid.UUID
+	InputFileID  uuid.UUID
+	ResultFileID uuid.UUID
+	UserID       uuid.UUID
+	Language     string
+}
