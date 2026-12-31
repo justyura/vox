@@ -304,7 +304,7 @@ curl -X POST http://localhost:8081/api/v1/files/$FILE_ID/complete \
 |---|---|
 | task_id | 任务 ID |
 | type | 用户请求的类型（`transcribe`） |
-| stage | 当前阶段，可取 `transcode`、`transcribe-short`、`transcribe-long` 或 `merge`（切片转写结果已收齐，等待合并） |
+| stage | 当前阶段，可取 `transcode`、`transcribe-short`、`transcribe-long` 或 `merge`（合并各片的转写结果） |
 | user_id | 所属用户 |
 | input_file_id | 输入文件 ID |
 | output_file_id | 当前阶段的输出文件 ID（任务完成后即为最终转写结果文件，可直接用 `/download/:fileid` 获取） |
@@ -376,9 +376,9 @@ Worker 处理前上报 `processing`，失败上报 `failed`，成功上报 `comp
 
 ### RabbitMQ 消息格式
 
-Exchange `vox.tasks`（direct，持久化）绑定三个持久队列，分别为 `transcode`、`transcribe-short`、`transcribe-long`，routing key 等于队列名。`merge` 是 03 内部的等待合并阶段，目前没有对应队列。
+Exchange `vox.tasks`（direct，持久化）绑定四个持久队列：`transcode`、`transcribe-short`、`transcribe-long`、`merge`。routing key 等于队列名。
 
-消息体（JSON）：
+转码和转写消息（切片转写时 `job_id` 是切片 ID）：
 
 ```json
 {
@@ -388,6 +388,21 @@ Exchange `vox.tasks`（direct，持久化）绑定三个持久队列，分别为
   "language": "en"
 }
 ```
+
+合并消息（`job_id` 是父任务 ID）。`segments` 按原始编号排列，时间单位是毫秒，`result_url` 指向每片的转写 JSON，不是 WAV。下面两片在 118–122 秒重叠：
+
+```json
+{
+  "job_id": "<父任务 ID>",
+  "segments": [
+    {"index": 0, "start_ms": 0, "end_ms": 122000, "result_url": "<第 1 片 JSON 下载地址>"},
+    {"index": 1, "start_ms": 118000, "end_ms": 240000, "result_url": "<第 2 片 JSON 下载地址>"}
+  ],
+  "output_url": "<整份 JSON 上传地址>"
+}
+```
+
+目前需显式调用 03 内部的 `DispatchMerge`。发送成功并提交后为 `merge / dispatched`，不代表合并已经完成。04 尚未启动合并队列消费者，03 的 `UpdateStatus` 也还不接受 `merge` 上报。
 
 ---
 

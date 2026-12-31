@@ -173,12 +173,16 @@ const sources={
     {PrepareSegments:[14,'TaskServer'], reportSegment:[58,'TaskServer'], CompleteSegments:[85,'TaskServer']}],
   dispatch:['03_taskService/internal/service/dispatch.go',
     {DispatchSegments:[12,'TaskServer'], sendSegment:[23,'TaskServer']}],
+  mergeDispatch:['03_taskService/internal/service/merge.go',
+    {DispatchMerge:[24,'TaskServer'], sendMerge:[30,'TaskServer']}],
+  dispatchDB:['03_taskService/internal/meta/dispatch.go',
+    {DispatchMerge:[62,'Postgres']}],
   db:['03_taskService/internal/meta/postgres.go',
-    {Create:[24,'Postgres'], UpdateStatus:[32,'Postgres'], Advance:[57,'Postgres'], Get:[77,'Postgres']}],
+    {Create:[24,'Postgres'], UpdateStatus:[32,'Postgres'], Advance:[61,'Postgres'], Get:[81,'Postgres']}],
   partDB:['03_taskService/internal/meta/segments.go',
     {PrepareSegments:[48,'Postgres'], GetSegmentState:[116,'Postgres'], UpdateSegmentStatus:[127,'Postgres'], FinishSegmentUploads:[172,'Postgres']}],
   mq:['03_taskService/internal/distributor/rabbitmq.go',
-    {Distribute:[68,'RabbitMQ']}],
+    {Distribute:[68,'RabbitMQ'], Publish:[77,'RabbitMQ']}],
   workerCmd:['04_transcriberService/cmd/main.go',
     {consume:[84,'main']}],
   worker:['04_transcriberService/internal/worker/worker.go',
@@ -228,6 +232,7 @@ const steps=(...items)=>items.map(([name,route,packet,note,state,assets,calls,ex
 }));
 const original='100', wave='110', full='111', parts='150', results='155';
 const coding='transcode processing', transcribing='transcribe-long processing', waiting='transcribe-long pending', ready='merge pending';
+const queued='merge dispatched';
 const chapters=[
   steps(
     ['先申请上传地址','u a f','HTTP → gRPC · Upload','用户只提交文件名。01 验证身份，02 登记文件并签发临时上传地址。','','000',
@@ -308,15 +313,15 @@ const chapters=[
       ['上传 worker.uploadResult worker.upload'],{file:true,done:'3145'}],
     ['5 份转写结果全部确认，T 等待合并','w t f t','UpdateStatus · S2','03 确认每片都是 completed，才把父任务切到 merge / pending。用户的整份稿子还没生成。',ready,results,
       ['上报 report.Report rpc.UpdateStatus task.ReportStage', '确认 part.reportSegment client.Complete file.CompleteUpload', '推进阶段 part.reportSegment partDB.UpdateSegmentStatus'],{done:'31452'}],
-    ['这里还没有通往合并 Worker 的队列','t q m','设计中的 merge 队列 · T','03 尚未发送合并消息，04 也没有从 merge 队列接单的入口。下面是单独测通的处理逻辑。',ready,results,
-      ['待开发 !03 还没有发布合并消息的函数', '待开发 !04 还没有消费合并队列的入口'],{plan:true,done:'31452',queue:'merge · 计划中'}],
-    ['合并 Worker 只下载 JSON，不下载 WAV','j m','GET · 5 份切片 JSON','测试直接把消息交给 04 合并处理器。各转写 Worker 不向它传文件，也不需要知道它在哪。',ready,results,
+    ['03 把 5 份结果打包成一条合并消息','t f t q','merge · job_id = T','显式调用 DispatchMerge：向 02 要 5 个 JSON 下载地址和 1 个上传地址，再发给队列。尚未自动触发。',queued,results,
+      ['核对清单 mergeDispatch.DispatchMerge dispatchDB.DispatchMerge client.Download', '刷新地址 file.PrepareSegmentUpload client.SegmentUpload', '派发合并 mergeDispatch.sendMerge mq.Publish'],{done:'31452',queue:'merge'}],
+    ['合并 Worker 只下载 JSON，不下载 WAV','j m','GET · 5 份切片 JSON','04 还没有消费 merge 队列的入口。测试直接把消息交给合并处理器，转写 Worker 不需要向它传文件。',queued,results,
       ['测试调用 merge.Handle merge.mergeAndUpload merge.downloadResult'],{file:true,many:true,done:'31452',local:true}],
-    ['按编号排序、校正时间、去掉重复字幕','m','transcript.Merge','S3 从第 238 秒开始，片内第 7 秒就是第 245 秒。相邻片文字一致且时间 IoU ≥ 60% 时尝试去重。',ready,results,
+    ['按编号排序、校正时间、去掉重复字幕','m','transcript.Merge','S3 从第 238 秒开始，片内第 7 秒就是第 245 秒。相邻片文字一致且时间 IoU ≥ 60% 时尝试去重。',queued,results,
       ['合并去重 transcript.Merge transcript.trimOverlap transcript.temporalIoU'],{done:'31452',local:true}],
-    ['合并 Worker 上传一份最终 JSON','m j','PUT · result.json','处理器把整份稿子写回存储，上传成功后才上报 completed。测试中存储和 03 都是模拟的。',ready,'15F',
+    ['合并 Worker 上传一份最终 JSON','m j','PUT · result.json','处理器把整份稿子写回存储，上传成功后才上报 completed。测试中存储和 03 都是模拟的。',queued,'15F',
       ['上传 merge.mergeAndUpload worker.uploadResult worker.upload'],{file:true,done:'31452',local:true}],
-    ['最后一步：让 03 接受合并完成上报','m t f t','待接入 · merge / completed','目前 03 不接收 merge 上报。接通后应先核实最终文件，再结束 T。当前实际流程仍停在等待合并。',ready,'15F',
+    ['最后一步：让 03 接受合并完成上报','m t f t','待接入 · merge / completed','目前 03 不接收 merge 上报。显式派发后，父任务仍为 merge / dispatched。确认最终文件后才能结束 T。',queued,'15F',
       ['当前拒绝 report.Report rpc.UpdateStatus', '待接入 !03 还未接通对最终 JSON 的确认请求', '待接入 !最终文件确认后才能结束父任务 T'],{plan:true,done:'31452'}]
   )
 ];

@@ -30,8 +30,12 @@ func (p *Postgres) Create(ctx context.Context, t *model.Task) error {
 }
 
 func (p *Postgres) UpdateStatus(ctx context.Context, taskID uuid.UUID, stage, status string, at time.Time) error {
-	// Write the task status and its timing in the same statement.
-	_, err := p.conn.Exec(ctx, `
+	return updateStatus(ctx, p.conn, taskID, stage, status, at)
+}
+
+// 普通上报和派发事务共用同一条 SQL，同时写入状态和阶段时间。
+func updateStatus(ctx context.Context, db sqlExecutor, taskID uuid.UUID, stage, status string, at time.Time) error {
+	_, err := db.Exec(ctx, `
 		WITH updated AS (
 			UPDATE tasks
 			SET status = $3::varchar,

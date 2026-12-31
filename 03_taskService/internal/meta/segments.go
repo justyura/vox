@@ -16,11 +16,11 @@ func (p *Postgres) CreateSegments(ctx context.Context, taskID uuid.UUID, segment
 	return insertSegments(ctx, p.conn, taskID, segments)
 }
 
-type segmentWriter interface {
+type sqlExecutor interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
 
-func insertSegments(ctx context.Context, db segmentWriter, taskID uuid.UUID, segments []model.Segment) error {
+func insertSegments(ctx context.Context, db sqlExecutor, taskID uuid.UUID, segments []model.Segment) error {
 	if len(segments) == 0 {
 		return nil
 	}

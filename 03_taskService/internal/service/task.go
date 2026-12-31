@@ -38,7 +38,7 @@ func (t *TaskServer) CreateTask(ctx context.Context, userID, inputFileID uuid.UU
 		Type: taskType, Stage: stage, Language: language, Status: model.StatusPending,
 	}
 
-	inputURL, outputURL, outputFileID, err := t.fc.Request(ctx, userID, inputFileID, "result-"+taskID.String())
+	inputURL, outputURL, outputFileID, err := t.fc.Request(ctx, userID, inputFileID, taskOutputName(taskID))
 	if err != nil {
 		return taskID, err
 	}
@@ -139,4 +139,9 @@ func (t *TaskServer) DeleteByInput(ctx context.Context, userID, inputFileID uuid
 	}
 	// remove the rows
 	return t.st.DeleteByInput(ctx, userID, inputFileID)
+}
+
+// 02 只允许用原文件名刷新同一文件的上传地址。
+func taskOutputName(taskID uuid.UUID) string {
+	return "result-" + taskID.String()
 }

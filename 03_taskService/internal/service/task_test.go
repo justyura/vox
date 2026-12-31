@@ -284,6 +284,10 @@ func (*fakeStore) DispatchNextSegment(context.Context, uuid.UUID, func(model.Seg
 	panic("unexpected DispatchNextSegment")
 }
 
+func (*fakeStore) DispatchMerge(context.Context, uuid.UUID, func(model.MergeJob) error) error {
+	panic("unexpected DispatchMerge")
+}
+
 func (*fakeStore) GetSegmentState(context.Context, uuid.UUID) (model.SegmentState, error) {
 	panic("unexpected GetSegmentState")
 }
@@ -407,8 +411,13 @@ func (q *fakeQueue) Distribute(ctx context.Context, jobID uuid.UUID, inputURL, o
 	return nil
 }
 
+func (*fakeQueue) Publish(context.Context, string, []byte) error {
+	panic("unexpected Publish")
+}
+
 // fastWorker：任务一发出去，worker 立刻做失败了
 type fastWorker struct {
+	fakeQueue
 	store *fakeStore
 }
 

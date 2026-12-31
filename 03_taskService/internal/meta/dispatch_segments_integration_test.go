@@ -130,6 +130,10 @@ func (q *segmentQueue) Distribute(_ context.Context, id uuid.UUID, input, output
 	return nil
 }
 
+func (*segmentQueue) Publish(context.Context, string, []byte) error {
+	return errors.New("派发单片时不应发送合并消息")
+}
+
 type dispatchFiles struct {
 	client.FileClient
 	owner uuid.UUID
