@@ -61,11 +61,15 @@ func (w *Worker) process(ctx context.Context, msg TaskMessage) error {
 	if err != nil {
 		return fmt.Errorf("transcribe: %w", err)
 	}
+	return uploadResult(ctx, msg.OutputURL, result)
+}
+
+func uploadResult(ctx context.Context, outputURL string, result transcript.Result) error {
 	payload, err := json.Marshal(result)
 	if err != nil {
 		return fmt.Errorf("encode result: %w", err)
 	}
-	if err := upload(ctx, msg.OutputURL, payload); err != nil {
+	if err := upload(ctx, outputURL, payload); err != nil {
 		return fmt.Errorf("upload: %w", err)
 	}
 	return nil
