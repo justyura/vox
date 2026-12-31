@@ -402,7 +402,13 @@ Exchange `vox.tasks`（direct，持久化）绑定四个持久队列：`transcod
 }
 ```
 
-目前需显式调用 03 内部的 `DispatchMerge`。发送成功并提交后为 `merge / dispatched`，不代表合并已经完成。04 尚未启动合并队列消费者，03 的 `UpdateStatus` 也还不接受 `merge` 上报。
+目前需显式调用 03 内部的 `DispatchMerge`。成功派发后父任务进入 `merge / dispatched`。03 已能接收 `merge` 上报，但 04 尚未接入 `merge` 队列消费入口。
+
+合并 Worker 用父任务 ID 调用 `UpdateStatus`：
+
+- `processing`：标记合并中，不确认文件。尚未派发时，任何合并上报都返回 `FAILED_PRECONDITION`。
+- `completed`：03 向 02 确认父任务的最终文件。文件尚未上传或大小为 0 时返回 `FAILED_PRECONDITION`，状态不变，补传后可以重报。
+- `failed`：直接结束任务，不确认文件。任务成功或失败后，重复及迟到的合并上报不再改变状态和 `finished_at`。
 
 ---
 
@@ -481,7 +487,7 @@ curl -X POST http://localhost:8080/vocab/v1/extract \
 | GetTask | `GetTaskRequest{task_id}` | `GetTaskResponse{task}` | 查询单个任务 |
 | PrepareSegments | `PrepareSegmentsRequest{task_id, segments[]}` | `PrepareSegmentsResponse{segments[]}` | 仅处理转码中的任务。按顺序传入从 0 开始的 `index`、`start_ms`、`end_ms`，允许重叠，不允许留空隙。返回 `index`、`segment_id`、`file_id`、`upload_url`。重试复用 ID，切片方案变化返回 `FAILED_PRECONDITION`。 |
 | CompleteSegments | `CompleteSegmentsRequest{task_id}` | `CompleteSegmentsResponse{}` | 03 按已保存的清单向 02 确认各片。没有清单或尚未上传完成返回 `FAILED_PRECONDITION`。全部确认后进入 `transcribe-long` 的 `pending` 状态，重复确认返回成功。 |
-| UpdateStatus | `UpdateStatusRequest{task_id, status, stage}` | `UpdateStatusResponse{}` | Worker 必须上报 `stage`（`transcode`、`transcribe-short` 或 `transcribe-long`）和 `status`（`completed`、`failed` 或 `processing`）。非法值返回 `INVALID_ARGUMENT`。`task_id` 填消息中的 `job_id`，可以是整段任务 ID 或切片 ID。阶段不匹配时忽略上报。整段任务完成时确认产物，再推进阶段或结束任务。切片上报 `completed` 时，03 请 02 确认该片的结果文件非空，忽略已完成切片的重复上报。只有全部切片都为 `completed`，父任务才进入 `merge / pending`。 |
+| UpdateStatus | `UpdateStatusRequest{task_id, status, stage}` | `UpdateStatusResponse{}` | Worker 必须上报 `stage`（`transcode`、`transcribe-short`、`transcribe-long` 或 `merge`）和 `status`（`completed`、`failed` 或 `processing`）。非法值返回 `INVALID_ARGUMENT`。`task_id` 填消息中的 `job_id`，转写切片时用切片 ID，合并时用父任务 ID。阶段不匹配时忽略上报。转码完成后推进阶段；全部切片完成后父任务进入 `merge / pending`。切片和合并上报完成时分别确认对应的非空 JSON。合并尚未派发时上报返回 `FAILED_PRECONDITION`。 |
 | DeleteTasksByInput | `DeleteTasksByInputRequest{user_id, input_file_id}` | `DeleteTasksByInputResponse{}` | 删除某输入文件的全部任务及其产物文件；存在未结束任务 → `FAILED_PRECONDITION` |
 
 `Task` 消息字段：`task_id`、`type`、`user_id`、`input_file_id`、`output_file_id`、`status`、`created_at`、`finished_at`、`stage`（`google.protobuf.Timestamp`）。

@@ -8,9 +8,13 @@ import (
 	"github.com/justyura/vox/03_taskService/internal/model"
 )
 
+// ConfirmMergeResult 向 02 核实父任务的最终文件。返回错误时不写入完成状态。
+type ConfirmMergeResult func(ctx context.Context, userID, outputFileID uuid.UUID) error
+
 type Store interface {
 	DispatchNextSegment(ctx context.Context, taskID uuid.UUID, send func(model.SegmentJob) error) (bool, error)
 	DispatchMerge(ctx context.Context, taskID uuid.UUID, send func(model.MergeJob) error) error
+	UpdateMergeStatus(ctx context.Context, taskID uuid.UUID, status string, confirm ConfirmMergeResult) error
 	GetSegmentState(ctx context.Context, segmentID uuid.UUID) (model.SegmentState, error)
 	UpdateSegmentStatus(ctx context.Context, segmentID uuid.UUID, stage, status string) error
 	SegmentFileIDs(ctx context.Context, taskID uuid.UUID) ([]uuid.UUID, error)

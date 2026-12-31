@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/justyura/vox/03_taskService/internal/meta"
 	"github.com/justyura/vox/03_taskService/internal/model"
 	"github.com/justyura/vox/03_taskService/internal/service"
 	taskpb "github.com/justyura/vox/03_taskService/proto"
@@ -90,7 +91,7 @@ func (gs *GRPCServer) UpdateStatus(ctx context.Context, req *taskpb.UpdateStatus
 		return nil, status.Error(codes.InvalidArgument, "invalid status")
 	}
 	switch req.Stage {
-	case "transcode", "transcribe-short", "transcribe-long":
+	case "transcode", "transcribe-short", "transcribe-long", "merge":
 	default:
 		return nil, status.Error(codes.InvalidArgument, "invalid stage")
 	}
@@ -98,7 +99,9 @@ func (gs *GRPCServer) UpdateStatus(ctx context.Context, req *taskpb.UpdateStatus
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return nil, status.Error(codes.NotFound, "task or segment not found")
-	case errors.Is(err, service.ErrSegmentResultEmpty):
+	case errors.Is(err, service.ErrSegmentResultEmpty),
+		errors.Is(err, service.ErrMergeResultEmpty),
+		errors.Is(err, meta.ErrMergeNotDispatched):
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	case err != nil:
 		return nil, err

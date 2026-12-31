@@ -39,7 +39,8 @@ func updateStatus(ctx context.Context, db sqlExecutor, taskID uuid.UUID, stage, 
 		WITH updated AS (
 			UPDATE tasks
 			SET status = $3::varchar,
-			    finished_at = CASE WHEN $3 IN ('completed', 'failed') THEN NOW() ELSE finished_at END
+			    -- 合并事务可能先等锁、再确认文件，结束时间取写入时刻而非事务开始时刻。
+			    finished_at = CASE WHEN $3 IN ('completed', 'failed') THEN statement_timestamp() ELSE finished_at END
 			WHERE id = $1 AND stage = $2 AND status <> 'completed'
 			RETURNING id, stage, status
 		)

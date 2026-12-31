@@ -61,18 +61,14 @@ var ErrMergeDispatchNotReady = errors.New("task is not ready to dispatch a merge
 // DispatchMerge 锁住同一个父任务，避免并发重试重复签名和派发。
 func (p *Postgres) DispatchMerge(ctx context.Context, taskID uuid.UUID, send func(model.MergeJob) error) error {
 	return pgx.BeginFunc(ctx, p.conn, func(tx pgx.Tx) error {
-		job := model.MergeJob{TaskID: taskID}
-		var stage, status string
-		err := tx.QueryRow(ctx, `
-			SELECT user_id, result_file_id, stage, status FROM tasks WHERE id=$1 FOR UPDATE`, taskID).
-			Scan(&job.UserID, &job.OutputFileID, &stage, &status)
+		task, err := lockMergeTask(ctx, tx, taskID)
 		if err != nil {
 			return err
 		}
-		if stage != "merge" {
+		if task.Stage != "merge" {
 			return ErrMergeDispatchNotReady
 		}
-		switch status {
+		switch task.Status {
 		case model.StatusDispatched, model.StatusProcessing, model.StatusCompleted:
 			return nil
 		case model.StatusPending:
@@ -81,6 +77,7 @@ func (p *Postgres) DispatchMerge(ctx context.Context, taskID uuid.UUID, send fun
 			return ErrMergeDispatchNotReady
 		}
 
+		job := model.MergeJob{TaskID: taskID, UserID: task.UserID, OutputFileID: task.OutputFileID}
 		job.Segments, err = mergeInputs(ctx, tx, taskID)
 		if err != nil {
 			return err

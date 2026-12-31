@@ -69,6 +69,10 @@ func (t *TaskServer) GetTask(ctx context.Context, taskID uuid.UUID) (model.Task,
 }
 
 func (t *TaskServer) ReportStage(ctx context.Context, jobID uuid.UUID, reportedStage, status string) error {
+	// 合并只接受父任务 ID。让上报等待可能还没提交的派发事务。
+	if reportedStage == "merge" {
+		return t.st.UpdateMergeStatus(ctx, jobID, status, t.confirmMergeResult)
+	}
 	reportedAt := time.Now()
 	task, err := t.st.Get(ctx, jobID)
 	// 04 原样回传消息里的 job_id，切片消息用的是子任务 ID。

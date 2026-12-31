@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -51,4 +52,17 @@ func (t *TaskServer) sendMerge(ctx context.Context, job model.MergeJob) error {
 		return err
 	}
 	return t.ds.Publish(ctx, "merge", body)
+}
+
+var ErrMergeResultEmpty = errors.New("merged transcript is empty")
+
+func (t *TaskServer) confirmMergeResult(ctx context.Context, userID, outputFileID uuid.UUID) error {
+	size, err := t.fc.Complete(ctx, userID, outputFileID)
+	if err != nil {
+		return err
+	}
+	if size <= 0 {
+		return ErrMergeResultEmpty
+	}
+	return nil
 }

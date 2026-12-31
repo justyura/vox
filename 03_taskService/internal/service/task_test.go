@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/justyura/vox/03_taskService/internal/meta"
 	"github.com/justyura/vox/03_taskService/internal/model"
 )
 
@@ -286,6 +287,10 @@ func (*fakeStore) DispatchNextSegment(context.Context, uuid.UUID, func(model.Seg
 
 func (*fakeStore) DispatchMerge(context.Context, uuid.UUID, func(model.MergeJob) error) error {
 	panic("unexpected DispatchMerge")
+}
+
+func (*fakeStore) UpdateMergeStatus(context.Context, uuid.UUID, string, meta.ConfirmMergeResult) error {
+	panic("unexpected UpdateMergeStatus")
 }
 
 func (*fakeStore) GetSegmentState(context.Context, uuid.UUID) (model.SegmentState, error) {
