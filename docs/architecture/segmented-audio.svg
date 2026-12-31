@@ -92,8 +92,8 @@
     <text x="53" y="1071" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">每片都要有已确认的结果。重复上报只算一片，任何一片失败都会阻止合并。</text>
     <path d="M480 1089 V1117" stroke="#40536a" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#ink)" stroke-dasharray="6 5"/>
     <rect x="32" y="1120" width="896" height="102" rx="10" fill="#fff" stroke="#40536a" stroke-width="1.5" stroke-dasharray="7 5"/>
-    <text x="53" y="1154" font-size="19" font-weight="700" text-anchor="start" fill="#172639">待实现  /  将五份结果合并为一份转写稿</text>
-    <text x="53" y="1183" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">按切片顺序将时间戳换算到整段录音上，去掉重叠处的重复内容，写入最终 JSON。</text>
-    <text x="53" y="1207" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">确认最终文件后完成父任务 T，用户按原来的方式查询和下载。</text>
+    <text x="53" y="1154" font-size="19" font-weight="700" text-anchor="start" fill="#172639">待接入  /  03 派发合并任务，04 的 Merge Worker 接收消息</text>
+    <text x="53" y="1183" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">04 已能下载 5 份 JSON、合并并上传整份转写稿。目前只在测试里直接调用。</text>
+    <text x="53" y="1207" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">还需接通合并队列和状态上报，由 03 确认最终文件并完成父任务 T。</text>
   </g>
 </svg>

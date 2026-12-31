@@ -1,0 +1,823 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vox · 跟着一段录音看服务通信</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:system-ui,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;color:#172639;background:#edf2f8;font-synthesis:weight}
+body{margin:0;padding:clamp(8px,2vw,26px)}
+main{max-width:min(1080px,max(760px,calc((100vh - 200px)*1.35)));margin:auto}
+main.focus{max-width:min(1000px,max(744px,calc((100vh - 196px)*1.117)))}
+.views{margin-left:auto;display:flex;gap:4px;padding:3px;border:1px solid #ccd8e7;border-radius:11px;background:#e3ebf5}
+.views button{min-height:32px;border:none;background:none;padding:5px 12px}
+.views button[aria-pressed=true]{background:white;color:#104f9c;box-shadow:0 1px 4px #10294a22}
+/* 函数名文字由 JS 拼进 SVG，静态检查看不到 class 的使用处。 */
+/* noinspection CssUnusedSymbol */
+#map .fn-name{font-family:Menlo,Consolas,"Liberation Mono",monospace;letter-spacing:-.7px}
+/* noinspection CssUnusedSymbol */
+#map .owner{fill:#385d87;font-weight:550}
+@media(max-width:620px){.views{margin:0}.views button{padding:6px 9px}nav{justify-content:center}.focus .scene{aspect-ratio:920/686}.focus #compact{min-height:0}.focus #compact p{font-size:16px}.focus #compact span{margin:0 0 6px;font-size:14px}}
+@media(min-width:621px){.focus .scene{aspect-ratio:920/824}.focus #compact{display:none}}
+#compact{display:none}
+/* 函数名标签同样由 JS 生成。 */
+/* noinspection CssUnusedSymbol */
+code,.fn{font-family:Menlo,Consolas,"Liberation Mono",monospace}
+details{border-top:1px solid #dae3ee;font-size:14px}
+summary{padding:12px 18px;cursor:pointer;color:#14549e;font-weight:600}
+#calls{padding:0 16px 12px}
+#calls p{color:#526780;margin:0 0 10px;font-size:13px}
+.hop{border-radius:9px;padding:9px 12px;margin-bottom:6px;border:1px solid #dee6f0}
+/* 这个选中态由 JS 的 classList 切换。 */
+/* noinspection CssUnusedSymbol */
+.hop.active{border-color:#257de0;background:#f1f7ff}
+.hop button{padding:1px 0;background:none;border:none;min-height:28px;color:#14549e;font-weight:650;text-align:left}
+.hop button:hover{text-decoration:underline}
+.source{display:grid;grid-template-columns:37% 1fr;gap:4px;line-height:1.7;margin-top:3px;overflow-wrap:anywhere}
+.source code{user-select:all;font-size:13px}
+.source code+code{color:#47607c}
+@media(max-width:850px){.source{grid-template-columns:1fr;gap:0;margin-top:7px}.source code+code{font-size:12px}}
+@media(max-width:800px){
+  .scene{aspect-ratio:1080/588;overflow:hidden}
+  #compact code{display:block;border-left:3px solid #8ec2fc;padding:2px 8px;color:#d2e9ff;line-height:1.5;font-size:13px;overflow-wrap:anywhere;margin:8px 0}
+  #compact{display:block;background:#162e4c;color:white;padding:14px 16px 16px;min-height:143px}
+  #compact b{display:block;font-size:17px;line-height:1.4}
+  #compact span{display:block;color:#bcdaff;font-size:13px;margin:4px 0 6px}
+  #compact p{font-size:14px;color:#e5efff;line-height:1.55;margin:0}
+}
+button,select{color:inherit;background:white;font:inherit;cursor:pointer;border:1px solid #d8e1ed;border-radius:9px;min-height:38px;padding:7px 13px}
+button:hover,select:hover{border-color:#257de0}
+button:disabled{opacity:.38;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #257de0;outline-offset:3px}
+nav,.controls,.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{margin-bottom:12px;font-size:14px;font-weight:600}
+nav button[aria-pressed=true],#play{color:#fff;background:#175fbb;border-color:#175fbb}
+nav span{margin-left:auto;color:#50637b;font-size:13px;font-weight:400}
+.player{border-radius:18px;box-shadow:0 8px 28px #16355b0e,0 0 0 1px #d9e2ee;background:white;overflow:hidden}
+svg{display:block;width:100%;font-family:Arial,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+svg text{user-select:none}
+.controls{padding:14px 18px 16px;font-size:14px}
+#seek{display:block;width:100%;margin:0 0 4px;accent-color:#175fbb;cursor:pointer}
+#jump{min-width:0;flex:1;max-width:100%;text-overflow:ellipsis}
+#play{min-width:86px;font-weight:600}
+small{display:block;text-align:center;color:#50637b;margin:15px auto;font-size:13px;line-height:1.65}
+.sr{position:absolute;overflow:hidden;clip-path:inset(50%);width:1px;height:1px}
+@media(max-width:680px){body{padding:6px}.controls{padding:10px;gap:6px;font-size:13px}button,select{padding:6px 9px}nav{font-size:13px;gap:5px;margin:6px 0 10px}nav span{display:none}#jump{flex-basis:100%;order:3}#speed{margin-left:auto}.actions{gap:5px}#play{min-width:68px}.player{border-radius:10px}small{font-size:12px}}
+/* 从业务阶段进入本组的 1～6 个步骤，动画仍逐段显示函数。 */
+#story{background:white}
+#groups{display:flex;gap:16px;padding:12px 18px 10px}
+.stage{flex:1;min-width:0}
+.stage h2{display:flex;align-items:center;gap:8px;color:#526780;font-size:14px;font-weight:600;margin:0 0 7px}
+.stage h2:after,.stage h2:before{content:'';height:1px;background:#cbd8e8;flex:1}
+.stage:has([aria-current]) h2{color:#14549e}
+.targets{display:flex;gap:5px}
+.targets button{flex:1;min-width:0;padding:6px 2px;background:#edf3fb;border:1px solid transparent;color:#334c69;font-size:16px;font-weight:650;line-height:1.4}
+.targets button[aria-current]{background:#175fbb;color:white}
+.targets button span{display:block;font:500 13px/1.45 Arial,sans-serif;letter-spacing:.04em}
+.targets button:hover,#steps button:hover{border-color:#257de0}
+#steps{--count:1;--small:1;display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));padding:6px 16px;background:#f2f6fc;gap:4px;border-block:1px solid #dbe5f2}
+#steps button{background:transparent;min-height:34px;padding:5px 1px;font-size:14px;color:#384f69;border:1px solid transparent;border-radius:7px}
+#steps button[aria-current]{background:white;color:#104f9c;font-weight:700;border-color:#96bceb;box-shadow:0 1px 3px #10294a10}
+#steps b{font:600 13px Arial;margin-right:5px}
+#loop{display:flex;gap:5px;align-items:center;cursor:pointer;white-space:nowrap}
+#loop input{accent-color:#175fbb;width:16px;height:16px;margin:0}
+@media(max-width:760px){
+  #groups{gap:9px;padding:9px 9px 8px}.targets{gap:3px}.targets button{font-size:14px}
+  #steps{padding:5px;gap:3px}#steps button{font-size:13px}#steps b{font-size:12px;margin-right:3px}
+  .controls{padding:10px 12px}.controls button,.controls select{padding-inline:7px}
+}
+@media(max-width:590px){
+  .stage h2{font-size:13px;gap:3px;margin-bottom:4px}.targets{flex-direction:column}
+  .targets button{min-height:32px;padding:4px 0;font-size:13px}.targets button span{display:inline;font-size:11px;margin-left:4px;letter-spacing:0}
+  .stage:only-child .targets{display:grid;grid-template-columns:repeat(2,1fr)}
+  #steps{grid-template-columns:repeat(var(--small),minmax(0,1fr))}
+  #steps button{min-height:30px;padding:4px 0}#restart{margin-left:auto}
+}
+@media(max-width:520px){
+  .controls{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px}
+  #seek{grid-column:1/-1}.actions{grid-column:1/3;grid-row:2}.actions button{flex:1;padding-inline:1px}
+  #speed{grid-column:3;grid-row:2;width:100%}#jump{grid-column:1;grid-row:3;width:100%}
+  #loop{grid-column:2;grid-row:3}#restart{grid-column:3;grid-row:3;width:100%}
+}
+@media(max-width:400px){.targets button span{display:none}.stage:only-child .targets button span{display:inline}}
+</style>
+<main class="focus">
+  <h1 class="sr">跟着一段 10 分钟录音看 Vox 服务通信</h1>
+  <nav aria-label="选择转写流程">
+    <button id="whole">整段转写 · 当前默认</button>
+    <button id="split">切片并行 · 分步演示</button>
+    <div class="views" role="group" aria-label="选择视图">
+      <button id="zoom" aria-pressed="true">函数大图</button>
+      <button id="overview" aria-pressed="false">服务全景</button>
+    </div>
+  </nav>
+  <section class="player" aria-label="服务通信动画">
+    <div id="story">
+      <div id="groups" role="group" aria-label="按业务目的选择阶段"></div>
+      <div id="steps" role="group" aria-label="本组步骤"></div>
+      <div class="scene"><svg id="map" viewBox="0 0 1080 800" role="img" aria-labelledby="label desc" xmlns="http://www.w3.org/2000/svg"></svg></div>
+      <div id="compact" aria-hidden="true"></div>
+    </div>
+    <div class="controls">
+      <input id="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="当前章节进度">
+      <div class="actions">
+        <button id="prev" aria-label="上一步">上一步</button>
+        <button id="play" aria-label="暂停">暂停</button>
+        <button id="next" aria-label="下一步">下一步</button>
+      </div>
+      <select id="jump" aria-label="本组步骤完整标题"></select>
+      <label id="loop"><input type="checkbox" id="loopGroup">循环本组</label>
+      <select id="speed" aria-label="播放速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+      <button id="restart">从头看</button>
+    </div>
+    <details id="sourcePanel">
+      <summary>本步函数与源码位置（展开时暂停）</summary>
+      <div id="calls">
+        <p>点选通信段可定位动画。下方按执行顺序列出关键函数；路径从仓库根目录算起，行号指向函数定义。</p>
+        <div id="callList"></div>
+      </div>
+    </details>
+  </section>
+  <small>点击上方分组，查看组内步骤。← → 逐段查看，空格播放或暂停。<br>蓝色圆点传消息，橙色文件传内容，灰色虚线表示待接入。时间不代表真实耗时。</small>
+  <div class="sr" aria-live="polite" id="caption"></div>
+</main>
+<script>
+'use strict';
+// 轨迹键：u 客户端，a API，f 文件，t 任务，q 队列，x 转码，w 转写，m 合并，v 生词。
+// 存储中的三个落点：o 原录音，b WAV，j JSON。每步只画当前通信，避免交叉线遮住服务。
+const byId=id=>document.getElementById(id);
+const blue='#257de0', orange='#f47230', ink='#172639', muted='#526780', gray='#63748b';
+const titles={u:'客户端',a:'01 API',f:'02 文件',t:'03 任务',q:'RabbitMQ',x:'06 转码',w:'04 转写',m:'04 合并',v:'05 生词',o:'对象存储',b:'对象存储',j:'对象存储'};
+// 只标出每段通信的关键函数，按执行先后排列；返回路径不代表发起反向 RPC。
+// 文件按仓库根目录定位。冒号后是函数定义的行号，不是运行时追踪结果。
+const sources={
+  api:['01_apiService/internal/handler/file.go',
+    {Upload:[11,'handler'], CompleteUpload:[31,'handler'], Download:[61,'handler']}],
+  taskAPI:['01_apiService/internal/handler/task.go',
+    {CreateTask:[10,'handler'], GetTask:[49,'handler']}],
+  fileRPC:['02_fileService/internal/grpcserver/grpc.go',
+    {Upload:[27,'GRPCServer'], Download:[56,'GRPCServer'], CompleteUpload:[73,'GRPCServer']}],
+  file:['02_fileService/internal/service/service.go',
+    {Upload:[26,'FileServer'], PrepareSegmentUpload:[44,'FileServer'], CompleteUpload:[54,'FileServer'], Download:[81,'FileServer']}],
+  storage:['02_fileService/internal/blob/minio.go',
+    {Download:[37,'MinioClient'], Upload:[45,'MinioClient'], Stat:[53,'MinioClient']}],
+  rpc:['03_taskService/internal/grpcserver/grpc.go',
+    {CreateTask:[28,'GRPCServer'], GetTask:[65,'GRPCServer'], UpdateStatus:[82,'GRPCServer']}],
+  partRPC:['03_taskService/internal/grpcserver/segments.go',
+    {PrepareSegments:[17,'GRPCServer']}],
+  client:['03_taskService/internal/fileclient/grpc.go',
+    {Download:[20,'GRPCClient'], Request:[28,'GRPCClient'], SegmentUpload:[45,'GRPCClient'], Complete:[56,'GRPCClient']}],
+  task:['03_taskService/internal/service/task.go',
+    {CreateTask:[27,'TaskServer'], GetTask:[67,'TaskServer'], ReportStage:[71,'TaskServer']}],
+  part:['03_taskService/internal/service/segments.go',
+    {PrepareSegments:[14,'TaskServer'], reportSegment:[58,'TaskServer'], CompleteSegments:[85,'TaskServer']}],
+  dispatch:['03_taskService/internal/service/dispatch.go',
+    {DispatchSegments:[12,'TaskServer'], sendSegment:[23,'TaskServer']}],
+  db:['03_taskService/internal/meta/postgres.go',
+    {Create:[24,'Postgres'], UpdateStatus:[32,'Postgres'], Advance:[57,'Postgres'], Get:[77,'Postgres']}],
+  partDB:['03_taskService/internal/meta/segments.go',
+    {PrepareSegments:[48,'Postgres'], GetSegmentState:[116,'Postgres'], UpdateSegmentStatus:[127,'Postgres'], FinishSegmentUploads:[172,'Postgres']}],
+  mq:['03_taskService/internal/distributor/rabbitmq.go',
+    {Distribute:[68,'RabbitMQ']}],
+  workerCmd:['04_transcriberService/cmd/main.go',
+    {consume:[84,'main']}],
+  worker:['04_transcriberService/internal/worker/worker.go',
+    {Handle:[43,'Worker'], process:[53,'Worker'], uploadResult:[67,'worker'], downloadToTemp:[78,'worker'], upload:[103,'worker']}],
+  whisper:['04_transcriberService/internal/transcriber/whisper.go',
+    {Transcribe:[63,'Whisper']}],
+  report:['04_transcriberService/internal/reporter/reporter.go',
+    {Report:[22,'GRPCReporter']}],
+  merge:['04_transcriberService/internal/worker/merge_worker.go',
+    {Handle:[37,'MergeWorker'], mergeAndUpload:[47,'worker'], downloadResult:[69,'worker']}],
+  transcript:['04_transcriberService/internal/transcript/merge.go',
+    {Merge:[18,'transcript'], temporalIoU:[61,'transcript'], trimOverlap:[71,'transcript']}],
+  vocab:['05_vocabularyService/cmd/main.go',
+    {extract:[201,'main'], handleExtract:[265,'main']}],
+  audioCmd:['06_transcodeService/cmd/main.go',
+    {consume:[76,'main']}],
+  audio:['06_transcodeService/internal/worker/worker.go',
+    {Handle:[47,'Worker'], process:[64,'Worker'], uploadSegments:[90,'Worker'], uploadFile:[118,'worker'], downloadToTemp:[136,'worker'], upload:[161,'worker']}],
+  audioReport:['06_transcodeService/internal/reporter/reporter.go',
+    {Report:[25,'GRPCReporter'], PrepareSegments:[35,'GRPCReporter'], orderedUploadURLs:[55,'reporter'], CompleteSegments:[79,'GRPCReporter']}],
+  ffmpeg:['06_transcodeService/internal/normalizer/ffmpeg.go',
+    {Normalize:[19,'FFmpeg']}],
+  points:['06_transcodeService/internal/normalizer/split_points.go',
+    {FindSplitPoints:[24,'FFmpeg']}],
+  splitAt:['06_transcodeService/internal/normalizer/split_at.go',
+    {SplitAt:[21,'FFmpeg']}],
+  e2e:['e2e/file_test.go',
+    {downloadFile:[127,'e2e'], uploadAndConfirm:[158,'e2e'], minioRequest:[200,'e2e']}],
+};
+function functionInfo(key){
+  const [group,name]=key.split('.');
+  const [file,definitions]=sources[group];
+  const [line,receiver]=definitions[name];
+  const service=group==='e2e'?'':file.slice(0,2)+' ';
+  return {name:`${service}${receiver}.${name}()`,location:`${file}:${line}`,
+    service:service.trim(),method:name+'()',owner:receiver,source:`${file.split('/').slice(-2).join('/')}:${line}`};
+}
+function traceFor(spec){
+  const [kind,...keys]=spec.split(' ');
+  if(keys[0].startsWith('!'))return {kind,functions:[],label:keys.join(' ').slice(1)};
+  const functions=keys.map(functionInfo);
+  const separator=kind==='尚未串联'?'  ···  ':' → ';
+  return {kind,functions,label:functions.map(fn=>fn.name).join(separator)};
+}
+const steps=(...items)=>items.map(([name,route,packet,note,state,assets,calls,extra={}])=>({
+  name,route:route.split(' '),packet,note,state,assets,calls:calls.map(traceFor),...extra
+}));
+const original='100', wave='110', full='111', parts='150', results='155';
+const coding='transcode processing', transcribing='transcribe-long processing', waiting='transcribe-long pending', ready='merge pending';
+const chapters=[
+  steps(
+    ['先申请上传地址','u a f','HTTP → gRPC · Upload','用户只提交文件名。01 验证身份，02 登记文件并签发临时上传地址。','','000',
+      ['入口 api.Upload', '调用 api.Upload fileRPC.Upload file.Upload']],
+    ['02 把地址交回客户端','f a u','文件 ID + 上传地址','02 管理文件记录和读写权限。真正存放录音的是右侧的对象存储。','','000',
+      ['签名返回 file.Upload storage.Upload', '返回 api.Upload']],
+    ['录音直接上传，不经过 01 和 02','u o','PUT · 10 分钟 MP3','客户端用刚拿到的地址上传原始录音。橙色文件标记表示这里传输了文件内容。','',original,
+      ['客户端示例 e2e.uploadAndConfirm e2e.minioRequest'],{file:true}],
+    ['上传后，02 核实文件','u a f o','CompleteUpload → Stat','用户通知上传完成。02 向存储查询文件大小并更新记录，不需要把录音再下载一遍。','',original,
+      ['入口 api.CompleteUpload', '调用 fileRPC.CompleteUpload file.CompleteUpload', '查大小 file.CompleteUpload storage.Stat']],
+    ['用户只创建一个任务 T','u a t','POST /tasks → CreateTask','01 把文件 ID 和用户身份交给 03。T 代表这次转写的任务 ID，不是文件 ID。','new',original,
+      ['入口 taskAPI.CreateTask', '调用 taskAPI.CreateTask rpc.CreateTask task.CreateTask']],
+    ['03 为 06 准备两个地址','t f t','Download + Upload','02 返回原录音的下载地址和 WAV 的上传地址。03 保存任务，不接收音频内容。','transcode pending',original,
+      ['申请地址 task.CreateTask client.Request', '保存任务 client.Request db.Create']],
+    ['转码消息经过队列到达 06','t q x','transcode · job_id = T','03 先记录已派发，再发消息。队列只传任务 ID、读写地址和语言，不传录音。','transcode dispatched',original,
+      ['派发 task.CreateTask db.UpdateStatus mq.Distribute', '消费 audioCmd.consume audio.Handle'],{queue:'transcode'}],
+    ['客户端拿到任务 ID，不用等转写结束','t a u','返回 task_id = T','03 发出消息后就可以返回 T。用户之后用 T 查进度；06 可能已经开始处理。','transcode dispatched',original,
+      ['返回 rpc.CreateTask', '返回 taskAPI.CreateTask']],
+    ['06 直接向 03 报告开工','x t','gRPC · UpdateStatus','06 收到任务后上报 processing。任务从队列下发，进度则通过 gRPC 直接回到 03。',coding,original,
+      ['上报 audioReport.Report rpc.UpdateStatus task.ReportStage']],
+    ['06 从存储下载原录音','o x','GET · MP3','06 用 FFmpeg 把录音转成 16 kHz 单声道 WAV。默认消息没有切片间隔，所以不切片。',coding,original,
+      ['下载转码 audio.process audio.downloadToTemp ffmpeg.Normalize'],{file:true}],
+    ['06 上传一整份 WAV','x b','PUT · WAV','06 将标准化音频写回对象存储。它不会把音频直接传给转写 Worker。',coding,wave,
+      ['上传 audio.uploadFile audio.upload'],{file:true}],
+    ['转码完成，整份任务还没完成','x t f t','UpdateStatus → CompleteUpload','06 上报完成。03 请 02 核实 WAV，按大小估算时长，选择长或短转写队列。',coding,wave,
+      ['上报 audioReport.Report rpc.UpdateStatus task.ReportStage', '确认 task.ReportStage client.Complete file.CompleteUpload', '返回 client.Complete task.ReportStage']],
+    ['任务还是 T，读写的文件换了','t f t','WAV 下载地址 + JSON 上传地址','03 请 02 签发下一组地址。原来的输出 WAV 现在成了转写的输入。',coding,wave,
+      ['申请地址 client.Request client.Download file.Download', '返回 file.Upload client.Request']],
+    ['整段录音只发一条转写消息','t q w','transcribe-long · job_id = T','以默认 Compose 配置为例，这段录音走长队列。即使有多个 04，也只有一个接到这条消息。','transcribe-long dispatched',wave,
+      ['派发 task.ReportStage db.Advance mq.Distribute', '消费 workerCmd.consume worker.Handle'],{queue:'transcribe-long'}],
+    ['04 告诉 03：正在转写','w t','gRPC · UpdateStatus','这次上报的阶段是 transcribe-long，不再是转码。03 在数据库中更新同一个 T。',transcribing,wave,
+      ['上报 report.Report rpc.UpdateStatus task.ReportStage']],
+    ['04 下载 WAV 并识别语音','b w','GET · WAV','04 从存储读取整段音频，交给转写引擎。它既不向 06 要文件，也不从队列下载音频。',transcribing,wave,
+      ['下载转写 worker.process worker.downloadToTemp whisper.Transcribe'],{file:true}],
+    ['转写结果也直接写入存储','w j','PUT · result.json','04 上传一份 JSON，其中包括完整文字和每句字幕的起止时间。',transcribing,full,
+      ['上传 worker.process worker.uploadResult worker.upload'],{file:true}],
+    ['03 核实结果后，任务 T 才结束','w t f t','UpdateStatus → CompleteUpload','04 上报完成，03 请 02 确认最终文件，再把 T 标为 completed 并记录结束时间。','transcribe-long completed',full,
+      ['上报 report.Report rpc.UpdateStatus task.ReportStage', '确认 task.ReportStage client.Complete file.CompleteUpload', '写入状态 task.ReportStage db.UpdateStatus']],
+    ['用户查询 T，拿到结果文件 ID','u a t a u','GET /tasks/{T}','01 查询 03，校验任务归属后返回状态和结果文件 ID。此时还没有下载正文。','transcribe-long completed',full,
+      ['入口 taskAPI.GetTask', '调用 rpc.GetTask task.GetTask db.Get', '返回 rpc.GetTask', '校验返回 taskAPI.GetTask']],
+    ['用结果文件 ID 换下载地址','u a f a u','GET /download/{file_id}','客户端通过 01 向 02 申请最终 JSON 的临时下载地址。','transcribe-long completed',full,
+      ['入口 api.Download', '调用 api.Download fileRPC.Download file.Download', '签名返回 file.Download storage.Download', '返回 api.Download']],
+    ['用户拿到整份转写稿','j u','GET · result.json','客户端直接从存储下载 JSON。整条主线中，03 调度任务，02 管地址，存储传文件。','transcribe-long completed',full,
+      ['客户端示例 e2e.downloadFile e2e.minioRequest'],{file:true}],
+    ['可选：把文字交给 05 提取生词','u v u','Nginx · /vocab/','这是独立的文本接口。即使不请求 05，转写任务也已经完成。','transcribe-long completed',full,
+      ['提取生词 vocab.handleExtract vocab.extract', '返回 vocab.handleExtract'],{optional:true}]
+  ),
+  steps(
+    ['同一份录音，假设目标是每 2 分钟一片','t q x','segment_seconds = 120','从转码派发开始对比。06 已能读取这个参数，但 03 的普通消息还没有发送它。','transcode dispatched',original,
+      ['缺少参数 task.CreateTask mq.Distribute', '接收入口 audioCmd.consume audio.Handle'],{plan:true,queue:'transcode'}],
+    ['06 下载录音，寻找合适的切点','o x','GET · 10 分钟 MP3','06 上报开工后下载原音频。它在目标时间附近找静音；找不到时，相邻片各多留 2 秒。',coding,original,
+      ['切片 ffmpeg.Normalize points.FindSplitPoints splitAt.SplitAt'],{file:true}],
+    ['06 先报时间范围，不传音频','x t','gRPC · PrepareSegments','06 把各片的编号和起止时间交给 03。03 在父任务 T 下为 5 片各建一条记录。',coding,original,
+      ['登记切片 audioReport.PrepareSegments part.PrepareSegments partDB.PrepareSegments'],{done:''}],
+    ['03 让 02 为每一片签发地址','t f t x','5 个 WAV 上传地址','02 把地址返回给 03，再由 03 交给 06。重复申请相同切片时仍用原来的文件 ID。',coding,original,
+      ['逐片申请 part.PrepareSegments client.SegmentUpload', '签名返回 file.PrepareSegmentUpload storage.Upload', '接收地址 partRPC.PrepareSegments audioReport.orderedUploadURLs'],{done:''}],
+    ['06 把 5 份 WAV 分别上传','x b','PUT · WAV × 5','每片都有独立的文件 ID。所有音频都直传对象存储，不经过任务服务。',coding,parts,
+      ['逐片上传 audio.uploadSegments audio.uploadFile audio.upload'],{file:true,done:'',many:true}],
+    ['03 确认所有切片已上传','x t f t','CompleteSegments → 02 核实','06 用父任务 T 通知 03。03 按清单确认每份 WAV 都存在且非空，才进入等待转写。',waiting,parts,
+      ['确认清单 audioReport.CompleteSegments part.CompleteSegments', '确认文件 client.Complete file.CompleteUpload storage.Stat', '推进阶段 part.CompleteSegments partDB.FinishSegmentUploads'],{done:''}],
+    ['从上传确认到自动派发，还差一次调用','t','待调用 · DispatchSegments','当前测试显式调用派发方法。普通请求还不会在确认上传后自动启动下一步。',waiting,parts,
+      ['尚未串联 part.CompleteSegments dispatch.DispatchSegments'],{plan:true,done:''}],
+    ['03 逐片向 02 申请读写地址','t f t','每片一组 GET / PUT 地址','每次派发前，03 为这一片申请 WAV 下载地址和 JSON 上传地址。这里把重复的调用合在一起画。',waiting,parts,
+      ['申请地址 dispatch.sendSegment client.Download client.SegmentUpload', '签名返回 file.PrepareSegmentUpload client.SegmentUpload'],{done:''}],
+    ['一个 T 拆成 5 条独立的转写消息','t q w','transcribe-long · S1 … S5','现在 job_id 是切片 ID。03 按编号逐条发送，多台 04 可以各领一片，同时转写。',waiting,parts,
+      ['逐片派发 dispatch.DispatchSegments dispatch.sendSegment mq.Distribute', '消费 workerCmd.consume worker.Handle'],{queue:'transcribe-long',done:'',many:true}],
+    ['各个 04 只下载自己负责的 WAV','b w','GET · 各片 WAV','这里用一个 04 节点代表多个实例。它们各自上报进度、读取音频，不需要彼此连接。',waiting,parts,
+      ['下载转写 worker.process worker.downloadToTemp whisper.Transcribe'],{file:true,many:true,done:''}],
+    ['第 3 片最先转写完','w j','PUT · S3.json','负责 S3 的 04 先把结果上传到对象存储。文件上传不等于 03 已经确认完成。',waiting,'151',
+      ['上传 worker.uploadResult worker.upload'],{file:true,done:''}],
+    ['03 只把 S3 标记为完成','w t f t','UpdateStatus · S3','04 上报 S3。03 请 02 核实对应的 JSON 非空，再更新这一片。父任务还要等其余 4 片。',waiting,'151',
+      ['上报 report.Report rpc.UpdateStatus task.ReportStage', '确认 part.reportSegment client.Complete file.CompleteUpload', '更新切片 part.reportSegment partDB.UpdateSegmentStatus'],{done:'3'}],
+    ['S1、S4、S5 也先后完成','w t f t','完成上报 · S1、S4、S5','另外 3 份结果也已上传。这里只合并展示它们的上报与文件确认，还差 S2。',waiting,'154',
+      ['上报 report.Report rpc.UpdateStatus task.ReportStage', '确认 part.reportSegment client.Complete file.CompleteUpload', '更新切片 part.reportSegment partDB.UpdateSegmentStatus'],{done:'3145'}],
+    ['第 5 次上报，仍然只有 4 片完成','w t','重复上报 · S3','S3 再报一次也只算一片。03 检查数据库中不同切片的状态，不靠消息次数判断。',waiting,'154',
+      ['忽略重复 report.Report part.reportSegment partDB.GetSegmentState'],{done:'3145',repeat:true}],
+    ['最后才轮到 S2：上传它的结果','w j','PUT · S2.json','至此存储已有 5 份 JSON。03 仍要等 S2 上报并确认文件，才能推进父任务。',waiting,results,
+      ['上传 worker.uploadResult worker.upload'],{file:true,done:'3145'}],
+    ['5 份转写结果全部确认，T 等待合并','w t f t','UpdateStatus · S2','03 确认每片都是 completed，才把父任务切到 merge / pending。用户的整份稿子还没生成。',ready,results,
+      ['上报 report.Report rpc.UpdateStatus task.ReportStage', '确认 part.reportSegment client.Complete file.CompleteUpload', '推进阶段 part.reportSegment partDB.UpdateSegmentStatus'],{done:'31452'}],
+    ['这里还没有通往合并 Worker 的队列','t q m','设计中的 merge 队列 · T','03 尚未发送合并消息，04 也没有从 merge 队列接单的入口。下面是单独测通的处理逻辑。',ready,results,
+      ['待开发 !03 还没有发布合并消息的函数', '待开发 !04 还没有消费合并队列的入口'],{plan:true,done:'31452',queue:'merge · 计划中'}],
+    ['合并 Worker 只下载 JSON，不下载 WAV','j m','GET · 5 份切片 JSON','测试直接把消息交给 04 合并处理器。各转写 Worker 不向它传文件，也不需要知道它在哪。',ready,results,
+      ['测试调用 merge.Handle merge.mergeAndUpload merge.downloadResult'],{file:true,many:true,done:'31452',local:true}],
+    ['按编号排序、校正时间、去掉重复字幕','m','transcript.Merge','S3 从第 238 秒开始，片内第 7 秒就是第 245 秒。相邻片文字一致且时间 IoU ≥ 60% 时尝试去重。',ready,results,
+      ['合并去重 transcript.Merge transcript.trimOverlap transcript.temporalIoU'],{done:'31452',local:true}],
+    ['合并 Worker 上传一份最终 JSON','m j','PUT · result.json','处理器把整份稿子写回存储，上传成功后才上报 completed。测试中存储和 03 都是模拟的。',ready,'15F',
+      ['上传 merge.mergeAndUpload worker.uploadResult worker.upload'],{file:true,done:'31452',local:true}],
+    ['最后一步：让 03 接受合并完成上报','m t f t','待接入 · merge / completed','目前 03 不接收 merge 上报。接通后应先核实最终文件，再结束 T。当前实际流程仍停在等待合并。',ready,'15F',
+      ['当前拒绝 report.Report rpc.UpdateStatus', '待接入 !03 还未接通对最终 JSON 的确认请求', '待接入 !最终文件确认后才能结束父任务 T'],{plan:true,done:'31452'}]
+  )
+];
+
+// 同一条时间线按业务目的分组。短标题用于导航，步骤编号、处理逻辑和源码位置沿用原图。
+const groups=[
+  [
+    {stage:'用户提交',name:'上传文件',goal:'原始录音 → 文件 ID',
+      steps:['申请地址','返回地址','直传录音','确认上传']},
+    {stage:'用户提交',name:'创建任务',goal:'文件 ID → 任务 T',
+      steps:['提交请求','准备地址','派发转码','返回任务 ID']},
+    {stage:'后台异步计算',name:'音频转码',goal:'原始录音 → 标准 WAV',
+      steps:['上报开工','下载转码','上传 WAV','确认转码']},
+    {stage:'后台异步计算',name:'语音转写',goal:'WAV → 转写 JSON',
+      steps:['准备地址','派发转写','上报开工','识别语音','上传结果','确认完成']},
+    {stage:'用户获取',name:'获取结果',goal:'任务 T → 完整转写稿',
+      steps:['查任务','取下载地址','下载全文']},
+    {stage:'用户获取',name:'生词提取',goal:'转写文本 → 生词列表',optional:true,
+      steps:['提取生词（独立接口，不影响转写结果）']}
+  ],
+  [
+    {stage:'后台异步计算 · 从转码派发开始',name:'转码与切片',goal:'原始录音 → 5 份 WAV',
+      steps:['下发间隔','寻找切点','登记切片','签发地址','上传切片','确认上传']},
+    {stage:'后台异步计算 · 从转码派发开始',name:'并行转写',goal:'5 个子任务 → 逐片转写',
+      steps:['触发派发','准备地址','逐片派发','各自转写','首片上传']},
+    {stage:'后台异步计算 · 从转码派发开始',name:'收齐结果',goal:'逐片确认 → 等待合并',
+      steps:['确认 S3','再确认 3 片','忽略重复','S2 上传','全部确认']},
+    {stage:'后台异步计算 · 从转码派发开始',name:'合并交付',goal:'5 份 JSON → 一份稿件',
+      steps:['派发合并','下载结果','校时去重','上传全文','确认全文']}
+  ]
+];
+for(const [c,list] of groups.entries()){
+  let start=0;
+  for(const group of list){
+    group.start=start;
+    start+=group.steps.length;
+    group.end=start; // 不包含 end
+  }
+  if(start!==chapters[c].length)throw Error('业务分组与步骤数不一致');
+}
+function currentGroup(){return groups[chapter].find(g=>index<g.end)}
+function groupGoal(){
+  const group=currentGroup();
+  if(group.name==='语音转写')return index-group.start<2?'调度转写 · 准备并派发':'执行转写 · WAV → JSON';
+  return group.goal;
+}
+// 所有图标都是内联路径，离线打开也可以播放。
+const icons={
+  u:'M3 4h26v18H3z M11 28h10 M16 22v6 M8 13h3l2-4 4 9 3-7 2 2h2',
+  a:'M12 4H5v24h7 M20 4h7v24h-7 M10 16h12m-5-5 5 5-5 5',
+  f:'M6 3h13l7 7v7M6 3v26h10M19 3v8h7M10 15h7M10 20h4 M19 23a4 4 0 1 0 8 0 4 4 0 0 0-8 0M26 26l4 4',
+  t:'M12 4h8v7h-8z M3 22h8v7H3z M21 22h8v7h-8z M16 11v6M7 22v-5h18v5',
+  q:'M4 4h24v5H4z M4 14h24v5H4z M4 24h17v5H4z M26 23l4 3.5-4 3.5',
+  x:'M3 12v8 M8 7v18 M13 3v26 M19 8v16 M24 5v22 M29 12v8',
+  w:'M4 5h24v18H15l-7 5v-5H4z M10 11h12M10 17h8',
+  m:'M4 4v4c0 7 12 6 12 12M28 4v4c0 7-12 6-12 12M16 20v9m-6-6 6 6 6-6',
+  v:'M16 8C12 4 6 4 3 5v21c5-1 9-1 13 2 4-3 8-3 13-2V5c-4-1-9-1-13 3v20',
+  store:'M3 8c0-7 26-7 26 0s-26 7-26 0v16c0 7 26 7 26 0V8M3 16c0 7 26 7 26 0',
+  doc:'M7 3h12l7 7v19H7z M19 3v8h7 M12 17h9 M12 22h7',
+  ok:'M5 16l7 7L27 8'
+};
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const box=(x,y,w,h,r,fill,stroke='none',sw=1,more='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" ${more}/>`;
+const text=(x,y,s,size=18,bold=500,fill=ink,anchor='start',more='')=>`<text x="${x}" y="${y}" font-size="${size}" font-weight="${bold}" fill="${fill}" text-anchor="${anchor}" ${more}>${esc(s)}</text>`;
+const path=(d,color,width=2,more='')=>`<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" ${more}/>`;
+const icon=(name,x,y,w,c)=>`<g transform="translate(${x} ${y}) scale(${w/32})">${path(icons[name],c,2.1)}</g>`;
+const dot=(x,y,r,c)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
+const pad=n=>String(n).padStart(2,'0');
+const swatch=(x,y,w,label,fill,fg)=>box(x,y,w,31,8,fill)+text(x+w/2,y+21,label,16,650,fg,'middle');
+const services={
+  u:[30,126,188,80,'客户端','上传 · 查询'],a:[294,126,190,80,'01  API 入口','鉴权 · 转发'],
+  f:[602,126,190,80,'02  文件','签发地址 · 核实'],v:[30,267,188,80,'05  生词','独立文本接口'],
+  t:[294,267,190,80,'03  任务','调度 · 记进度'],q:[294,432,190,80,'RabbitMQ','任务队列'],
+  x:[602,246,190,76,'06  转码','FFmpeg'],w:[602,341,190,76,'04  转写','语音 → 文字'],m:[602,436,190,76,'04  合并','仅用于切片']
+};
+const endpoints={o:280,b:375,j:470};
+// 每条边可反向播放。路径都在卡片外部，长线从上方绕行。
+const links={
+  ua:[[218,166],[294,166]],af:[[484,166],[602,166]],at:[[389,206],[389,267]],
+  uv:[[124,206],[124,267]],fo:[[792,166],[880,166]],
+  tf:[[461,267],[461,234],[697,234],[697,206]],tq:[[389,347],[389,432]],
+  tx:[[484,301],[602,284]],tw:[[484,321],[602,379]],tm:[[484,333],[602,474]],
+  qx:[[484,452],[602,284]],qw:[[484,466],[602,379]],qm:[[484,482],[602,474]],
+  uo:[[124,126],[124,96],[965,96],[965,126]],
+  uj:[[124,126],[124,96],[965,96],[965,126]]
+};
+for(const k of ['x','w','m']) for(const [file,y] of Object.entries(endpoints)){
+  links[k+file]=[[792,services[k][1]+38],[880,y]];
+}
+function edge(a,b){return links[a+b]||links[b+a].slice().reverse()}
+function line(points,color,width,attr=''){
+  return path('M'+points.map(p=>p.join(' ')).join(' L'),color,width,attr);
+}
+function node(key,s,active,color){
+  const [x,y,w,h,title,sub]=services[key],dark=key==='t', dim=key==='m'&&!chapter;
+  const label=key==='q'&&s.queue?s.queue:key==='w'&&chapter?'多个实例':key==='x'&&chapter?'转码 · 切片':sub;
+  const current=active.includes(key), border=current?color:dark?'#203c64':'#ccd8e7';
+  let z=`<g opacity="${dim?.48:1}">`;
+  if(current)z+=box(x-5,y-5,w+10,h+10,17,color,'none',0,'opacity=".13"');
+  z+=box(x,y,w,h,13,dark?'#193456':current?s.file?'#fff5ec':'#eef6ff':'#fff',border,current?2.7:1.5);
+  z+=icon(key,x+14,y+h/2-15,30,dark?'#fff':current?(s.file?'#b85419':'#155eaf'):'#506a89');
+  z+=text(x+55,y+h/2-3,title,21,700,dark?'#fff':ink);
+  z+=text(x+55,y+h/2+22,label,label.length>11?15.5:16,500,dark?'#d5e5fc':muted);
+  return z+'</g>';
+}
+function store(s,active,color){
+  const on=active.some(k=>k in endpoints);
+  let g=on?box(875,121,180,396,17,color,'none',0,'opacity=".13"'):'';
+  g+=box(880,126,170,386,13,'#fff',on?color:'#ccd8e7',on?2.7:1.5);
+  g+=icon('store',896,151,30,'#506a89')+text(937,164,'对象存储',21,700)+text(937,188,'MinIO / R2',16,500,muted);
+  g+=path('M896 215h138','#dae2ec',1.5);
+  const names=['原始录音',s.assets[1]==='5'?'切片 WAV':'整段 WAV',s.assets[2]==='F'?'已合并 JSON':chapter?'切片 JSON':'结果 JSON'];
+  const counts=['MP3 × 1','WAV × '+s.assets[1],s.assets[2]==='F'?'5 片 + 1 整份':'JSON × '+s.assets[2]];
+  Object.entries(endpoints).forEach(([key,cy],i)=>{
+    const present=s.assets[i]!=='0', lit=s.file&&active.includes(key);
+    g+=box(891,cy-36,148,72,9,lit?'#fff0e0':present?'#f0f5fc':'#f8fafc',lit?orange:'none',1.5);
+    g+=icon('doc',899,cy-20,23,lit?'#b85419':present?'#46617c':'#98a9bc');
+    g+=text(925,cy-2,names[i],17,650,present?ink:muted);
+    g+=text(925,cy+21,present?counts[i]:'—',15.5,500,muted);
+  });
+  return g;
+}
+const stateWords={pending:'等待',dispatched:'已派发',processing:'处理中',completed:'完成'};
+function statusBox(s){
+  const [stage,status]=s.state.split(' ');
+  let z=box(30,385,188,127,13,'#e8eef7');
+  z+=text(45,412,'任务 T',18,700)+text(202,411,'本步结束',14,500,muted,'end');
+  z+=path('M45 424H203','#cbd7e6',1.4);
+  if(!status)return z+text(45,462,stage?'正在创建':'尚未创建',21,700)+text(45,488,stage?'申请文件地址':'先上传录音',16,500,muted);
+  z+=text(45,453,stage,19,700,ink);
+  z+=text(45,485,status,17,500,muted)+text(202,485,stateWords[status],15,600,ink,'end');
+  return z;
+}
+function frame(s){
+  let g=`<title id="label">${esc(s.name)}</title><desc id="desc">${esc(s.route.map(k=>titles[k]).join(' → '))}。${esc(s.note)}</desc>`;
+  g+=box(0,0,1080,800,0,'#f5f8fc')+box(0,0,1080,74,0,'#fff');
+  g+=box(30,18,40,40,10,'#1d69c9')+icon('x',37,25,26,'white');
+  g+=text(83,48,'VOX',28,750)+text(158,47,chapter?'切片并行':'整段转写',26,700);
+  const tag=s.plan?'待接入':s.optional?'可选支线':s.local?'独立测试':chapter?'分步演示':'当前默认';
+  g+=swatch(282,23,96,tag,s.plan?'#e9edf3':'#e9f2ff',s.plan?'#425774':'#165ca9');
+  g+=text(401,46,groupGoal(),15.5,600,muted);
+  g+=path('M595 39h33',blue,2.5)+dot(611,39,5,blue)+text(639,45,'请求与消息',17,550);
+  g+=path('M756 39h34',orange,2.5)+box(765,30,15,18,3,orange)+text(802,45,'文件内容',17,550);
+  g+=path('M901 39h35',gray,2.5,'stroke-dasharray="5 5"')+text(948,45,'待接入',17,550);
+  g+=path('M0 74H1080','#dce5ef',1.2);
+  for(const k of ['ua','af','at','tf','fo','tq','tx','qw','qx','xb','wb','wj'])g+=line(links[k],'#d8e2ed',2);
+  g+=line(links.uv,'#c5d3e3',2)+text(137,242,'/vocab/',15,500,muted);
+  g+=statusBox(s);
+  const route=s.route.map(k=>titles[k]).join('  →  ');
+  g+=box(30,534,1020,114,12,'#fff','#d9e3ef',1.3);
+  g+=path('M47 588H1033','#d9e3ef',1);
+  g+=text(47,568,route,18,650);
+  if(s.done!==undefined){
+    g+=text(742,567,`确认 ${s.done.length}/5`,16,600,muted,'end');
+    for(let i=1;i<=5;i++){
+      const on=s.done.includes(String(i)), x=756+(i-1)*56;
+      g+=box(x,545,52,32,7,on?'#dfeeff':'#f2f5f9',s.repeat&&i===3?blue:'none',2);
+      if(on)g+=icon('ok',x+3,553,16,'#175fbb');
+      g+=text(x+(on?33:26),567,'S'+i,16,650,on?'#155ba7':muted,'middle');
+    }
+  }
+  g+=box(0,668,1080,132,0,'#162e4c');
+  g+=text(30,709,`${pad(index+1)} / ${chapters[chapter].length}`,20,650,'#b2d6ff');
+  g+=text(131,710,s.name,25,700,'#fff');
+  g+=text(1050,708,s.packet,17,600,s.file?'#ffc798':'#b2d6ff','end');
+  g+=text(30,754,s.note,19,500,'#e1ebf9');
+  return g+groupProgress(778,1020);
+}
+// 画面里的刻度只表示本组，播放器滑块仍能在整条流程里定位。
+function groupProgress(y,width){
+  const group=currentGroup(),step=index-group.start;
+  const unit=width/group.steps.length;
+  let g='';
+  for(let i=0;i<group.steps.length;i++)g+=box(30+i*unit,y,unit-5,5,2,i<step?'#91c2fa':'#415b7a');
+  return g+`<rect id="progress" x="${30+step*unit}" y="${y}" width="0" height="5" rx="2" fill="white"/>`;
+}
+function protocol(a,b,file){
+  if(!b)return '内部处理';
+  if(file)return a in endpoints?'HTTP GET':'HTTP PUT';
+  if(b==='q')return 'AMQP 发布';
+  if(a==='q')return 'AMQP 投递';
+  if(a==='u'||b==='u')return 'HTTP';
+  if(b==='o')return 'Stat 元信息';
+  return 'gRPC';
+}
+function drawLeg(s,leg){
+  const a=s.route[leg],b=s.route[leg+1],color=s.plan?gray:s.file?orange:blue;
+  const active=b?[a,b]:[a];
+  const label=protocol(a,b,s.file);
+  let g=swatch(s.done===undefined?910:539,545,120,label,s.file?'#fff1e4':'#edf3fb',s.file?'#914111':'#274f7d');
+  const call=s.calls[leg];
+  const count=s.calls.length>1?` ${leg+1}/${s.calls.length}`:'';
+  g+=swatch(47,603,124,call.kind+count,s.plan?'#eef1f5':'#e8f2ff',s.plan?muted:'#155ba7');
+  const size=call.functions.length?Math.min(20,837/(call.label.length*.61)):19;
+  g+=text(187,625,call.label,size,600,ink,'start','class="fn"');
+  if(b){
+    const pts=edge(a,b), [ex,ey]=pts.at(-1), [px,py]=pts.at(-2);
+    const angle=Math.atan2(ey-py,ex-px)*180/Math.PI;
+    g+=line(pts,'#f5f8fc',10)+line(pts,color,3.6,`id="trail" ${s.plan?'stroke-dasharray="7 7"':''}`);
+    g+=`<path d="M-1 0L-14 -7L-14 7Z" fill="${color}" transform="translate(${ex} ${ey}) rotate(${angle})"/>`;
+  }
+  for(const key of Object.keys(services))g+=node(key,s,active,color);
+  g+=store(s,active,color);
+  if(b){
+    const symbol=s.file?box(-10,-13,20,26,4,'#fff',orange,2.5)+path('M-5 -5H5M-5 0H5M-5 5H1','#b7490e',2):dot(0,0,13,color+'30')+dot(0,0,8,'#fff')+dot(0,0,6,color);
+    for(let i=0;i<(s.many?3:1);i++)g+=`<g id="packet${i}">${symbol}</g>`;
+  }else{
+    const [x,y,w,h]=services[a];
+    g+=`<rect id="working" x="${x-4}" y="${y-4}" width="${w+8}" height="${h+8}" rx="16" stroke="${color}" stroke-width="3" fill="none" stroke-dasharray="12 9"/>`;
+  }
+  return g;
+}
+// 函数大图：只保留当前通信的双方，函数放在执行它的服务内，文件传输按内容流向画。
+const roles={u:'客户端',a:'01 API 入口',f:'02 文件',t:'03 任务',q:'RabbitMQ',x:'06 转码',w:'04 转写',m:'04 合并',v:'05 生词'};
+const serviceIDs={u:'',a:'01',f:'02',t:'03',x:'06',w:'04',m:'04',v:'05'};
+const measure=document.createElement('canvas').getContext('2d');
+function noteLines(note){
+  measure.font='500 24px Arial,"PingFang SC","Hiragino Sans GB",sans-serif';
+  const width=line=>measure.measureText(line).width;
+  if(width(note)<=840)return [note];
+  // 尽量在标点处平衡两行，避免最后一两个字单独换行。
+  const breaks=Array.from(note.matchAll(/[，。；：]/g),m=>m.index+1)
+    .filter(i=>Math.max(width(note.slice(0,i)),width(note.slice(i)))<=840);
+  if(breaks.length){
+    const middle=note.length/2;
+    const split=breaks.sort((a,b)=>Math.abs(a-middle)-Math.abs(b-middle))[0];
+    return [note.slice(0,split),note.slice(split)];
+  }
+  const lines=[''];
+  for(const word of note.match(/[A-Za-z0-9_./-]+|./gu)){
+    if(measure.measureText(lines.at(-1)+word).width>825&&!/^[。，、：；]/.test(word))lines.push('');
+    lines[lines.length-1]+=word;
+  }
+  return lines;
+}
+function focusFrame(s){
+  const tag=s.plan?'待接入':s.optional?'可选支线':s.local?'独立测试':chapter?'分步演示':'当前默认';
+  let g=`<title id="label">${esc(s.name)}</title><desc id="desc">${esc(s.note)}</desc>`;
+  g+=box(0,0,920,824,0,'#f1f6fc')+box(0,0,920,74,0,'white');
+  g+=box(28,17,40,40,10,'#175fbb')+icon('x',35,24,26,'white');
+  g+=text(80,47,'VOX',27,750)+text(166,47,chapter?'切片并行':'整段转写',26,700);
+  g+=swatch(292,22,98,tag,s.plan?'#e9edf3':'#e9f2ff',s.plan?muted:'#165ca9');
+  const group=currentGroup();
+  g+=text(418,46,groupGoal(),21,650,'#175fbb');
+  g+=text(890,46,`本组  ${index-group.start+1} / ${group.steps.length}`,21,650,muted,'end');
+  g+=text(30,122,s.name,30,700);
+  g+=text(30,161,s.route.map(k=>titles[k]).join('  →  '),21,550,muted);
+  const status=s.state.includes(' ')?s.state.replace(' ',' / '):s.state?'正在创建':'尚未创建';
+  g+=text(30,660,'本步后 T',20,650,muted)+text(132,660,status,23,700,ink);
+  if(s.done!==undefined){
+    g+=text(573,659,`已确认 ${s.done.length}/5`,19,600,muted,'end');
+    for(let i=1;i<=5;i++){
+      const x=590+(i-1)*62,ok=s.done.includes(String(i));
+      g+=box(x,632,55,38,8,ok?'#d4e7ff':'white',s.repeat&&i===3?blue:'#c0d3ea',1.5);
+      if(ok)g+=icon('ok',x+2,643,18,'#175fbb');
+      g+=text(x+(ok?35:27),658,'S'+i,18,650,ok?'#155ba7':muted,'middle');
+    }
+  }else g+=text(890,660,'10 分钟录音',20,500,muted,'end');
+  g+=box(0,686,920,138,0,'#162e4c');
+  const lines=noteLines(s.note);
+  lines.forEach((line,i)=>g+=text(30,755+(i-(lines.length-1)/2)*33,line,24,500,'#f1f7ff'));
+  return g+groupProgress(805,860);
+}
+// 没有本地 Go 函数的参与方，只解释行为，不编造函数名。
+function endpointLabel(s,key,first,call){
+  if(!call.functions.length)return first?call.label:'等待接入';
+  if(key==='q')return s.queue||'消息队列';
+  if(key in endpoints){
+    if(!s.file)return '文件大小与元数据';
+    return {o:'原始录音 · MP3',b:chapter?'切片音频 · WAV':'整段音频 · WAV',j:chapter&&s.assets[2]!=='F'?'切片转写稿 · JSON':'最终转写稿 · JSON'}[key];
+  }
+  if(key==='u')return first?'发起 HTTP 请求':'接收 HTTP 响应';
+  if(key==='f')return first?'返回文件信息':'签发文件读写地址';
+  if(key==='t')return first?'返回任务信息':'接收上报';
+  if(key==='v')return '生词列表';
+  return first?'返回结果':'接收结果';
+}
+function serviceCard(s,key,items,y,h,first,call){
+  const storeKey=key in endpoints, dark=key==='t';
+  const fill=dark?'#19395f':storeKey?'#fff0df':'#e5f0ff';
+  const foreground=dark?'white':storeKey?'#9a420c':'#155ba7';
+  const center=y+h/2;
+  let g=box(28,y,864,h,18,'white','#c7d7ea',1.7);
+  g+=box(34,y+6,196,h-12,13,fill);
+  const short=h<123;
+  g+=icon(storeKey?'store':key,short?45:112,short?center-15:center-44,short?30:40,foreground);
+  g+=text(short?149:132,center+(short?8:33),roles[key]||'对象存储',short?22:27,700,foreground,'middle');
+  if(!items.length){
+    const label=endpointLabel(s,key,first,call);
+    g+=text(263,center+10,label,label.length>20?24:30,600,muted);
+  }
+  items.forEach((fn,i)=>{
+    const row=h/items.length,cy=y+(i+.5)*row;
+    if(i)g+=path(`M254 ${y+i*row}H872`,'#d7e3f0',1.5);
+    g+=`<g class="current-fn" opacity="0">${box(240,cy-row/2+4,646,row-8,11,'#edf5ff')}${box(241,cy-24,5,48,2,blue)}</g>`;
+    const size=Math.min(39,604/(.61*(fn.method.length+.74*(fn.owner.length+1))));
+    g+=`<text x="259" y="${cy+1}" font-size="${size}" font-weight="700" fill="${ink}" class="fn-name"><tspan class="owner" font-size="${size*.74}">${esc(fn.owner)}.</tspan>${esc(fn.method)}</text>`;
+    g+=text(261,cy+32,fn.source,21,550,muted);
+  });
+  return g;
+}
+function focusLeg(s,leg){
+  const call=s.calls[leg],keys=s.route.slice(leg,leg+2);
+  const color=s.plan?gray:s.file?orange:blue;
+  const blocks=keys.map(k=>call.functions.filter(fn=>fn.service===serviceIDs[k]));
+  const weights=blocks.map(fns=>Math.max(fns.length,1));
+  let g=text(890,161,`第 ${leg+1} / ${s.calls.length} 段`,20,600,muted,'end');
+  const middle=keys.length===1,unit=356/weights.reduce((a,b)=>a+b);
+  const h=unit*weights[0],bottom=184+h;
+  g+=serviceCard(s,keys[0],blocks[0],184,h,true,call);
+  if(!middle){
+    g+=serviceCard(s,keys[1],blocks[1],bottom+74,unit*weights[1],false,call);
+    g+=path(`M132 ${bottom+3}v68`,color,4,`id="trail" ${s.plan?'stroke-dasharray="7 7"':''}`);
+    g+=`<path d="M121 ${bottom+56}l11 16 11-16Z" fill="${color}"/>`;
+    const packet=s.file?box(-11,-14,22,28,3,'white',orange,2.5)+path('M-6 -6H6M-6 0H6M-6 6H1','#a4460b',2):dot(0,0,16,'white')+dot(0,0,10,color);
+    g+=`<g id="packet0">${packet}</g>`;
+  }else{
+    g+=path(`M132 ${bottom+7}v57`,color,4,'id="working" stroke-dasharray="8 8"');
+  }
+  const action=protocol(keys[0],keys[1],s.file)+'  ·  '+call.kind;
+  g+=text(260,bottom+45,action,22,700,s.plan?muted:s.file?'#984008':'#165da9');
+  g+=text(884,bottom+45,s.packet,20,550,muted,'end');
+  return g;
+}
+// 每个按钮对应地图中的一段通信。展开时可在同一步内来回看请求和响应。
+function showCalls(s){
+  /** @type {{kind:string,label:string,functions:{name:string,location:string}[]}[]} */
+  const calls=s.calls;
+  byId('callList').innerHTML=calls.map((call,i)=>{
+    const route=s.route.slice(i,i+2).map(k=>titles[k]).join(' → ');
+    const rows=call.functions.map(fn=>`<div class="source"><code>${esc(fn.name)}</code><code>${esc(fn.location).replaceAll('/','/<wbr>')}</code></div>`).join('');
+    return `<div class="hop"><button data-hop="${i}">${i+1}. ${esc(route)} · ${esc(call.kind)}</button>${rows||`<p>${esc(call.label)}</p>`}</div>`;
+  }).join('');
+}
+byId('sourcePanel').ontoggle=()=>{if(byId('sourcePanel').open)play(false)};
+byId('callList').onclick=e=>{
+  const button=e.target.closest('button[data-hop]');
+  if(!button)return;
+  play(false);
+  phase=(Number(button.dataset.hop)+.5)/chapters[chapter][index].calls.length;
+  render();
+};
+let chapter=0,index=0,phase=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,shown='',lastLeg='',lastTick=0;
+let selectedGroup;
+function showChapterGroups(c){
+  const stages=new Set(groups[c].map(g=>g.stage));
+  byId('groups').innerHTML=Array.from(stages,stage=>{
+    const buttons=groups[c].filter(g=>g.stage===stage).map(g=>{
+      const range=g.optional?`${pad(g.start+1)} · 可选`:`${pad(g.start+1)}–${pad(g.end)}`;
+      return `<button data-step="${g.start}" title="${esc(g.goal)}">${esc(g.name)}<span>${range}</span></button>`;
+    });
+    return `<section class="stage"><h2>${esc(stage)}</h2><div class="targets">${buttons.join('')}</div></section>`;
+  }).join('');
+  selectedGroup=null;
+}
+function showSteps(){
+  const group=currentGroup();
+  if(group!==selectedGroup){
+    selectedGroup=group;
+    for(const button of byId('groups').querySelectorAll('button')){
+      if(Number(button.dataset.step)===group.start)button.setAttribute('aria-current','step');
+      else button.removeAttribute('aria-current');
+    }
+    const count=group.steps.length;
+    byId('steps').style.setProperty('--count',String(count));
+    byId('steps').style.setProperty('--small',String(count===4?2:Math.min(count,3)));
+    byId('steps').setAttribute('aria-label',group.name+'的步骤');
+    byId('steps').innerHTML=group.steps.map((name,i)=>{
+      const step=group.start+i;
+      return `<button data-step="${step}" title="${esc(chapters[chapter][step].name)}"><b>${pad(step+1)}</b>${esc(name)}</button>`;
+    }).join('');
+    byId('jump').replaceChildren(...group.steps.map((_,i)=>{
+      const step=group.start+i;
+      return new Option(`${pad(step+1)}　${chapters[chapter][step].name}`,step);
+    }));
+  }
+  for(const button of byId('steps').children){
+    if(Number(button.dataset.step)===index)button.setAttribute('aria-current','step');
+    else button.removeAttribute('aria-current');
+  }
+  byId('jump').value=index;
+}
+function jumpToStep(step){
+  play(false);
+  index=step;
+  phase=.22/chapters[chapter][index].calls.length;
+  render();
+}
+byId('groups').onclick=byId('steps').onclick=e=>{
+  const btn=e.target.closest('button[data-step]');
+  if(btn)jumpToStep(Number(btn.dataset.step));
+};
+let trail,lengthPx,activeRows=[],largeView=true;
+function selectView(large){
+  largeView=large;
+  document.querySelector('main').classList.toggle('focus',large);
+  byId('zoom').setAttribute('aria-pressed',String(large));
+  byId('overview').setAttribute('aria-pressed',String(!large));
+  byId('map').setAttribute('viewBox',large?'0 0 920 824':'0 0 1080 800');
+  for(const [id,dir] of [['prev','上一'],['next','下一']]){
+    byId(id).textContent=dir+(large?'段':'步');
+    byId(id).setAttribute('aria-label',byId(id).textContent);
+  }
+  render();
+}
+function render(){
+  const all=chapters[chapter],s=all[index],key=`${largeView}.${chapter}.${index}`;
+  if(shown!==key){
+    byId('map').innerHTML=(largeView?focusFrame(s):frame(s))+'<g id="live"></g>';
+    showCalls(s);
+    showSteps();
+    byId('caption').textContent=selectedGroup.stage+'，'+selectedGroup.name+'。'+s.name+'。'+s.note;
+    shown=key;
+  }
+  const n=s.calls.length, f=Math.min(.99999,phase)*n, leg=Math.floor(f);
+  if(lastLeg!==key+':'+leg){
+    byId('prev').disabled=chapter===0&&index===0&&(!largeView||leg===0);
+    byId('next').disabled=chapter===1&&index===all.length-1&&(!largeView||leg===n-1);
+    byId('live').innerHTML=largeView?focusLeg(s,leg):drawLeg(s,leg);
+    activeRows=byId('live').querySelectorAll('.current-fn');
+    const call=s.calls[leg];
+    const compactLabel=esc(call.label).replace(/(\d\d) (?=[a-zA-Z]+\.)/g,'$1&nbsp;');
+    byId('compact').innerHTML=largeView?`<span>${esc(s.packet)}</span><p>${esc(s.note)}</p>`:`<b>${pad(index+1)} · ${esc(s.name)}</b><span>${esc(s.route.slice(leg,leg+2).map(k=>titles[k]).join(' → '))} · ${esc(call.kind)}</span><code>${compactLabel}</code><p>${esc(s.note)}</p>`;
+    for(const row of byId('callList').children){
+      const active=row===byId('callList').children[leg];
+      row.classList.toggle('active',active);
+      row.querySelector('button').setAttribute('aria-pressed',String(active));
+    }
+    trail=byId('trail');lengthPx=trail?trail.getTotalLength():0;
+    lastLeg=key+':'+leg;
+  }
+  const activeIndex=Math.floor((f-leg)*activeRows.length);
+  activeRows.forEach((row,i)=>row.setAttribute('opacity',String(i===activeIndex&&!s.plan?1:0)));
+  if(trail){
+    const count=!largeView&&s.many?3:1;
+    for(let i=0;i<count;i++){
+      const progress=(f-leg+i/count)%1;
+      const margin=Math.min(14,lengthPx*.14);
+      const pos=trail.getPointAtLength(margin+(lengthPx-2*margin)*progress);
+      const packet=byId('packet'+i);
+      packet.setAttribute('transform',`translate(${pos.x} ${pos.y})`);
+      packet.setAttribute('opacity',String(Math.min(1,(1-progress)*7,.45+progress*7)));
+    }
+  }else byId('working').setAttribute('stroke-dashoffset',String(-phase*105));
+  byId('progress').setAttribute('width',String(phase*((largeView?860:1020)/selectedGroup.steps.length-5)));
+  byId('seek').value=(index+phase)*1000/all.length;
+  byId('seek').setAttribute('aria-valuetext',`第 ${index+1} 步：${s.name}`);
+}
+function selectChapter(c,i=0,p=0){
+  if(c!==chapter||!selectedGroup)showChapterGroups(c);
+  chapter=c;index=i;phase=p;
+  byId('whole').setAttribute('aria-pressed',String(c===0));byId('split').setAttribute('aria-pressed',String(c===1));
+  render();
+}
+function play(value){
+  playing=value;lastTick=0;
+  byId('play').textContent=playing?'Ⅱ 暂停':'▶ 播放';byId('play').setAttribute('aria-label',playing?'暂停':'播放');
+}
+function move(by,manual=true){
+  if(manual)play(false);
+  if(manual&&largeView){
+    const count=chapters[chapter][index].calls.length;
+    const target=Math.floor(phase*count)+by;
+    if(target>=0&&target<count){phase=(target+.5)/count;render();return}
+  }
+  let c=chapter,i=index+by;
+  if(!manual&&byId('loopGroup').checked&&i===selectedGroup.end)i=selectedGroup.start;
+  if(i<0){if(!c)return;c=0;i=chapters[c].length-1}
+  if(i>=chapters[c].length){
+    if(c===1&&manual)return;
+    c=(c+1)%2;i=0;
+  }
+  const count=chapters[c][i].calls.length;
+  const targetPhase=largeView&&by<0?1-.5/count:.5/count;
+  if(c!==chapter)selectChapter(c,i,manual?targetPhase:0);
+  else {index=i;phase=manual?targetPhase:0;render()}
+}
+function tick(now){
+  if(playing){
+    const dt=lastTick?Math.min(120,now-lastTick):0;lastTick=now;
+    const s=chapters[chapter][index];
+    const duration=Math.max(5000,(largeView?3600:2400)*s.calls.length,s.note.length*95);
+    phase+=dt*Number(byId('speed').value)/duration;
+    if(phase>=1)move(1,false);else render();
+  }
+  requestAnimationFrame(tick);
+}
+byId('whole').onclick=()=>selectChapter(0);byId('split').onclick=()=>selectChapter(1);
+byId('play').onclick=()=>play(!playing);
+byId('loopGroup').onchange=()=>{byId('restart').textContent=byId('loopGroup').checked?'重播本组':'从头看'};
+byId('restart').onclick=()=>{selectChapter(chapter,byId('loopGroup').checked?selectedGroup.start:0);play(true)};
+byId('prev').onclick=()=>move(-1);byId('next').onclick=()=>move(1);
+byId('seek').oninput=e=>{play(false);let f=Math.min(.999999,e.target.value/1000)*chapters[chapter].length;index=Math.floor(f);phase=f-index;render()};
+byId('jump').onchange=e=>jumpToStep(Number(e.target.value));
+addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.target.matches('select,input'))return;
+  if(e.code==='Space'&&!e.target.matches('button,summary')){e.preventDefault();play(!playing)}
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();move(e.key==='ArrowLeft'?-1:1)}
+});
+byId('zoom').onclick=()=>selectView(true);
+byId('overview').onclick=()=>selectView(false);
+selectChapter(0);selectView(true);play(playing);requestAnimationFrame(tick);
+</script>
+</html>

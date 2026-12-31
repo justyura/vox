@@ -2,6 +2,22 @@
 
 **用户只提交一个任务。** 03 记录进度，06 处理音频，04 转写。02 管文件和读写权限。想知道谁在做什么，先看 03 发出的消息里 `job_id` 指向哪条记录。
 
+[▶ 跟着录音看服务通信（交互动图）](docs/architecture/vox-flow.html)　下载 HTML 后用浏览器打开，可离线播放。先看「整段转写」，再切换到「切片并行」。蓝色圆点传消息，橙色文件传内容，灰色虚线表示尚未接通。
+
+**先选目的，再看调用。** 点击动画顶部的分组，画面会暂停在该组第一步。第二行和下拉菜单只列出本组步骤。勾选「循环本组」再播放，就能反复看这一段。
+
+| 业务阶段 | 整段转写的步骤 | 这一阶段要拿到什么？ |
+|---|---|---|
+| 用户提交 | 上传文件（01–04）→ 创建任务（05–08） | 先拿到文件 ID，再拿到任务 ID。 |
+| 后台异步计算 | 音频转码（09–12）→ 语音转写（13–18） | 把原始录音转成 WAV，再生成带时间戳的 JSON。13–14 是调度，15–18 是执行。 |
+| 用户获取 | 获取结果（19–21）→ 生词提取（22，可选） | 下载完整转写稿；需要时再单独提取生词。 |
+
+「切片并行」从转码派发开始：转码与切片（01–06）→ 并行转写（07–11）→ 收齐结果（12–16）→ 合并交付（17–21）。
+
+默认的「函数大图」只显示当前参与通信的服务。每个函数都放在所属服务里，下方是文件名和行号。用 ← / → 逐段查看，切换到「服务全景」可在同一进度查看完整路径。展开「本步函数与源码位置」会暂停播放，并列出相对仓库根目录的完整路径。
+
+例如，选择「切片并行」第 16 步，依次查看 04 如何上报、03 如何向 02 确认文件，以及 `UpdateSegmentStatus` 如何推进父任务。动画是按代码绘制的示意，不是运行时追踪。
+
 | 想弄清楚什么 | 从哪看起 |
 |---|---|
 | 谁安排工作，音频经过谁？ | [服务分工](#services) |
@@ -10,7 +26,7 @@
 | 为什么第 3 片完成了，用户还拿不到结果？ | [任务 ID、文件 ID 和状态](#state) |
 | 怎么找到实现，验证自己的理解？ | [代码和测试](#code) |
 
-**当前进度**　普通请求仍走整段转写。切片流程已能逐片派发、接收转写结果，并在所有切片完成后让父任务进入 `merge / pending`（等待合并）。普通消息还没有下发切片间隔，确认上传后也没有自动派发。生成整份转写稿和完成父任务仍待实现。
+**当前进度**　普通请求仍走整段转写。切片流程中，03 能逐片派发、接收转写结果，在所有切片完成后进入 `merge / pending`（等待合并）。04 的合并处理逻辑已能生成并上传整份转写稿。两者通过测试分别验证，还未通过队列接通。
 
 <a id="services"></a>
 
@@ -95,7 +111,11 @@
 
 如果最后两片同时上报，03 会先向 02 确认各自的结果文件，再在数据库事务里锁住同一条父任务记录。后一个事务能看到前一个事务提交的结果。其他录音的切片可以独立上报。
 
-### 04 合并时怎样处理重复字幕？
+### 04 怎样生成整份转写稿？
+
+[Merge Worker](04_transcriberService/internal/worker/merge_worker.go#L37) 接收的 `job_id` 是父任务 `T`。消息里有每片的编号、起止毫秒数、JSON 下载地址，以及最终文件的上传地址。它只下载各片的 JSON，不下载 WAV，也不需要加载 Whisper。
+
+Worker 先上报 `processing`，再下载各片、调用 `Merge`，最后上传整份 JSON。只有上传成功才上报 `completed`。下载、解析或合并失败时不上传残缺的结果，上传失败也会报 `failed`。测试用本地 HTTP 服务模拟对象存储，用模拟的 03 客户端记录上报。
 
 `Merge` 先按切片编号排序，再把片内时间换算到原录音上。例如第 3 片从第 238 秒开始，片内第 7 秒的一句话会放回原录音第 245 秒。
 
@@ -107,7 +127,7 @@
 
 - **下发切片间隔。** [03 的消息结构](03_taskService/internal/distributor/rabbitmq.go#L21) 还未包含 `segment_seconds`。[06](06_transcodeService/internal/worker/worker.go#L78) 收到的默认值是 0，所以普通请求不会触发切片。
 - **自动触发派发。** `CompleteSegments` 成功后，父任务变为 `transcribe-long / pending`。目前测试显式调用 `DispatchSegments`，正常入口还没接上这一步。
-- **接入合并。** 当前还没有 Worker 在 `merge / pending` 后读取各片 JSON、调用 `Merge` 并上传最终文件。确认最终文件后才能完成 `T`。
+- **接入合并。** 03 尚未派发合并消息，也不接受 `merge` 阶段的上报。04 还没有消费合并队列的启动入口。接通后，03 需要向 02 确认最终文件，再完成父任务 `T`。
 
 共用一个 `transcribe` 队列、混合使用 CPU、GPU 和付费 API 是后续设想。当前代码仍区分长短队列。能否混用取决于该队列中的每条消息是否都允许交给任意消费者，例如有些录音可能要求仅在本地处理。
 
@@ -165,6 +185,7 @@
 | 第 3 片最先完成 | [04 上报](04_transcriberService/internal/reporter/reporter.go#L22) · [03 接收](03_taskService/internal/service/segments.go#L58) · [查库和写状态](03_taskService/internal/meta/segments.go#L116) | [第 3 片先完成](03_taskService/internal/meta/report_segment_integration_test.go#L22) · [重试](03_taskService/internal/meta/report_segment_integration_test.go#L73) · [失败](03_taskService/internal/meta/report_segment_integration_test.go#L142) |
 | 最后一片完成 | [UpdateSegmentStatus](03_taskService/internal/meta/segments.go#L127) | [乱序与重复上报](03_taskService/internal/meta/merge_ready_integration_test.go#L16) · [最后两片同时完成](03_taskService/internal/meta/merge_ready_integration_test.go#L82) |
 | 合并各片转写结果 | [Merge](04_transcriberService/internal/transcript/merge.go#L18) · [时间交并比](04_transcriberService/internal/transcript/merge.go#L61) | [顺序和时间戳](04_transcriberService/internal/transcript/merge_test.go#L9) · [重叠处重复识别](04_transcriberService/internal/transcript/merge_test.go#L55) · [时间戳偏差](04_transcriberService/internal/transcript/merge_test.go#L92) |
+| 下载各片 JSON、上传整份转写稿后再上报 | [MergeWorker.Handle](04_transcriberService/internal/worker/merge_worker.go#L37) · [合并与上传](04_transcriberService/internal/worker/merge_worker.go#L47) | [正常合并](04_transcriberService/internal/worker/merge_worker_test.go#L22) · [失败处理](04_transcriberService/internal/worker/merge_worker_test.go#L44) · [静音片](04_transcriberService/internal/worker/merge_worker_test.go#L71) |
 
 ### 只跑一次派发和上报测试
 
