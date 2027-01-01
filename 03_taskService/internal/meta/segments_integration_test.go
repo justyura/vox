@@ -4,7 +4,6 @@ package meta
 
 import (
 	"context"
-	"os"
 	"slices"
 	"sync"
 	"testing"
@@ -12,41 +11,44 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/justyura/vox/03_taskService/internal/migrations"
 	"github.com/justyura/vox/03_taskService/internal/model"
 )
 
-// 06 没收到第一次响应，重发同一批切片。03 应保留第一次创建的五个子任务。
+// 同一份清单写入两次，数据库仍只有原来 5 行，子任务 ID 和切片范围都不变。
 func TestPostgres_CreateSegmentsIdempotent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	store := NewTestPostgres(t, ctx)
 	taskID, segments := newSegmentBatch(t, ctx, store)
 
-	createAndRead := func() []uuid.UUID {
-		t.Helper()
-		if err := store.CreateSegments(ctx, taskID, slices.Clone(segments)); err != nil {
-			t.Fatalf("批量创建子任务失败: %v", err)
-		}
-		return checkSegments(t, ctx, store, taskID, segments)
-	}
-
-	first := createAndRead()
-	retry := createAndRead()
+	first := insertAndRead(t, ctx, store, taskID, segments)
+	retry := insertAndRead(t, ctx, store, taskID, segments)
 	if !slices.Equal(first, retry) {
-		t.Errorf("重复上报后子任务 ID 变化了，首次 %v，重试 %v", first, retry)
+		t.Errorf("重复写入后子任务 ID 变化了，首次 %v，重试 %v", first, retry)
 	}
 }
 
-// 让 10 个请求从空表开始竞争创建同一批子任务。
+// 10 个请求并发写入同一份清单，都应成功，最终只保留 5 行且顺序和时间范围正确。
 func TestPostgres_CreateSegmentsConcurrent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	store := NewTestPostgres(t, ctx)
 	taskID, segments := newSegmentBatch(t, ctx, store)
 
+	insertConcurrently(t, ctx, store, taskID, segments)
+	checkSegments(t, ctx, store, taskID, segments)
+}
+
+func insertAndRead(t *testing.T, ctx context.Context, store *Postgres, taskID uuid.UUID, segments []model.Segment) []uuid.UUID {
+	t.Helper()
+	if err := store.CreateSegments(ctx, taskID, slices.Clone(segments)); err != nil {
+		t.Fatalf("批量创建子任务失败: %v", err)
+	}
+	return checkSegments(t, ctx, store, taskID, segments)
+}
+
+func insertConcurrently(t *testing.T, ctx context.Context, store *Postgres, taskID uuid.UUID, segments []model.Segment) {
+	t.Helper()
 	const requests = 10
 	start := make(chan struct{})
 	var ready, done sync.WaitGroup
@@ -69,7 +71,6 @@ func TestPostgres_CreateSegmentsConcurrent(t *testing.T) {
 			t.Errorf("第 %d 个请求失败: %v", i+1, err)
 		}
 	}
-	checkSegments(t, ctx, store, taskID, segments)
 }
 
 func newSegmentBatch(t *testing.T, ctx context.Context, store *Postgres) (uuid.UUID, []model.Segment) {
@@ -121,62 +122,4 @@ func checkSegments(t *testing.T, ctx context.Context, store *Postgres, taskID uu
 		ids[i] = got.ID
 	}
 	return ids
-}
-
-// 直接查库，核对 04 上报后每个子任务的状态和结果文件。
-type StoredSegment struct {
-	ID           uuid.UUID
-	ResultFileID uuid.UUID
-	Status       string
-}
-
-func ReadTestSegments(t *testing.T, ctx context.Context, store *Postgres, taskID uuid.UUID) []StoredSegment {
-	t.Helper()
-	rows, err := store.conn.Query(ctx, `
-		SELECT id, result_file_id, status FROM task_segments
-		WHERE task_id = $1 ORDER BY segment_index`, taskID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	segments, err := pgx.CollectRows(rows, pgx.RowToStructByPos[StoredSegment])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return segments
-}
-
-// 默认用临时 Docker 容器，也可以通过 TEST_DATABASE_URL 指定测试库。每次使用独立 schema。
-func NewTestPostgres(t *testing.T, ctx context.Context) *Postgres {
-	t.Helper()
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		url = temporaryPostgres(t, ctx)
-	}
-	cfg, err := pgxpool.ParseConfig(url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	schema := pgx.Identifier{"test_" + uuid.NewString()}.Sanitize()
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := pool.Exec(cleanup, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
-			t.Error(err)
-		}
-	})
-	db := stdlib.OpenDBFromPool(pool)
-	defer db.Close()
-	if err := migrations.RunMigrations(db); err != nil {
-		t.Fatal(err)
-	}
-	return &Postgres{conn: pool}
 }
