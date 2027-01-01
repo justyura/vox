@@ -68,7 +68,7 @@ docker compose --profile cloud up -d --build
 | `01_apiService` | HTTP 入口：鉴权、参数校验、gRPC 转发 |
 | `02_fileService` | 文件元数据、预签名上传 / 下载、删除 |
 | `03_taskService` | 任务状态机、阶段推进、队列派发 |
-| `04_transcriberService` | 转写 worker：本地 whisper 或 ElevenLabs |
+| `04_transcriberService` | 转写 Worker（本地 Whisper 或 ElevenLabs）和独立的合并 Worker（`merge`） |
 | `05_vocabularyService` | 生词提取（ECDICT） |
 | `06_transcodeService` | ffmpeg 转码 worker |
 
@@ -79,6 +79,14 @@ go test ./...
 ```
 
 单元测试不依赖数据库、RabbitMQ 或模型；`06` 的转码测试需要本机安装 ffmpeg 和 ffprobe。
+
+验证独立合并消费者（需要 Docker，测试会启动并清理临时 RabbitMQ，模拟 03 和对象存储）：
+
+```bash
+go test -tags=integration -count=1 -v -run '^TestMergeConsumer$' ./04_transcriberService/internal/worker
+```
+
+Compose 中的 `merge` 服务只消费合并消息。普通转写请求还不会自动切片，详见[切片流程](ARCHITECTURE.md#parts)。
 
 ## API
 

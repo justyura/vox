@@ -26,7 +26,7 @@
 | 为什么第 3 片完成了，用户还拿不到结果？ | [任务 ID、文件 ID 和状态](#state) |
 | 怎么找到实现，验证自己的理解？ | [代码和测试](#code) |
 
-**当前进度**　普通请求仍走整段转写。切片流程中，03 已能派发合并消息、接收合并上报，并在确认最终文件后完成父任务。04 的合并处理逻辑已单独测通，自动派发和 04 消费合并队列的入口还没接通。
+**当前进度**　普通请求仍走整段转写。03 可以派发合并消息，04 的独立合并进程可以从 `merge` 队列接单、上传整份 JSON 并上报结果。下发切片间隔、自动派发转写和自动派发合并还没有接通。
 
 <a id="services"></a>
 
@@ -41,6 +41,7 @@
 | [03 任务服务](03_taskService/internal/service/task.go) | 现在轮到谁，工作做到哪了？ | 在 PostgreSQL 保存任务和切片状态，向 RabbitMQ 发布消息，通过 gRPC 接收上报。 |
 | [06 转码 Worker](06_transcodeService/internal/worker/worker.go#L47) | 录音如何交给转写引擎？ | 用 FFmpeg 提取音频，转成 16 kHz 单声道 WAV。启用切片时寻找切点并切开。 |
 | [04 转写 Worker](04_transcriberService/internal/worker/worker.go#L43) | 这份 WAV 说了什么？ | 下载一份 WAV，调用本地 Whisper 或云端转写服务，上传含文本和时间戳的 [JSON](04_transcriberService/internal/transcript/result.go)。 |
+| [04 合并 Worker](04_transcriberService/cmd/merge/main.go#L59) | 所有切片转写完后，谁生成整份稿子？ | 从 `merge` 领取一条父任务消息，合并多份 JSON，上传并上报结果。 |
 | [05 生词服务](05_vocabularyService/cmd/main.go#L265) | 这段文字里有哪些生词？ | 独立处理文本。[Nginx](deploy/nginx.conf#L11) 将 `/vocab/` 转给 05，转写任务无需经过它。 |
 
 ### 为什么 03 里也有 `Download`？
@@ -119,6 +120,8 @@
 
 ### 04 怎样生成整份转写稿？
 
+Compose 中的 `merge` 服务运行 [04 的独立消费者](04_transcriberService/cmd/merge/main.go#L59)。它订阅 03 声明的 `merge` 队列，一次领取一条消息，解析为 `MergeMessage` 后交给 `MergeWorker.Handle`。
+
 [Merge Worker](04_transcriberService/internal/worker/merge_worker.go#L37) 接收的 `job_id` 是父任务 `T`。消息里有每片的编号、起止毫秒数、JSON 下载地址，以及最终文件的上传地址。它只下载各片的 JSON，不下载 WAV，也不需要加载 Whisper。
 
 Worker 先上报 `processing`，再下载各片、调用 `Merge`，最后上传整份 JSON。只有上传成功才上报 `completed`。下载、解析或合并失败时不上传残缺的结果，上传失败也会报 `failed`。测试用本地 HTTP 服务模拟对象存储，用模拟的 03 客户端记录上报。
@@ -139,7 +142,7 @@ Worker 先上报 `processing`，再下载各片、调用 `Merge`，最后上传�
 
 - **下发切片间隔。** [03 的消息结构](03_taskService/internal/distributor/rabbitmq.go#L21) 还未包含 `segment_seconds`。[06](06_transcodeService/internal/worker/worker.go#L78) 收到的默认值是 0，所以普通请求不会触发切片。
 - **自动触发派发。** `CompleteSegments` 成功后，父任务变为 `transcribe-long / pending`。目前测试显式调用 `DispatchSegments`，正常入口还没接上这一步。
-- **接入合并队列。** 最后一片完成后还没有自动调用 `DispatchMerge`。04 还需要启动消费者，把从 `merge` 队列拿到的消息交给 `MergeWorker.Handle`。
+- **自动触发合并。** 最后一片完成后，03 还没有自动调用 `DispatchMerge`。目前需要显式触发派发，04 才有消息可消费。
 
 共用一个 `transcribe` 队列、混合使用 CPU、GPU 和付费 API 是后续设想。当前代码仍区分长短队列。能否混用取决于该队列中的每条消息是否都允许交给任意消费者，例如有些录音可能要求仅在本地处理。
 
@@ -180,7 +183,11 @@ Worker 先上报 `processing`，再下载各片、调用 `Merge`，最后上传�
 | 合并地址签发失败或发送明确失败 | 父任务仍为 `merge / pending`，可再次调用 `DispatchMerge`，复用同一个最终文件 ID。 |
 | 04 上报合并完成，但最终 JSON 缺失或为空 | 03 返回 `FAILED_PRECONDITION`，保留原状态，补传后可重新上报。成功或失败后，迟到的合并上报不再改变结果。 |
 
-**重试边界**　能再次调用不代表有后台自动重试。当前 [发布端](03_taskService/internal/distributor/rabbitmq.go#L68) 没有等待 RabbitMQ 的发布确认，发送和 PostgreSQL 提交也不是原子操作。消息已送达而状态还没写入时，重试可能重复发送。[04](04_transcriberService/cmd/main.go#L105) 和 [06](06_transcodeService/cmd/main.go#L94) 在处理返回错误后仍会确认消费，不能依赖队列自动重投来补齐上报。
+[▶ ACK 策略对照动图](docs/architecture/ack-flow.html)　先看「完成上报未送达」第 6 步：03 都显示 `processing`，但两边的 `Ready` 数量已经不同。再切换到「ACK 前宕机」，看为什么两种手动确认策略都能重投。
+
+**确认消费与任务完成是两件事。** 合并消费者收到 03 对 `completed` 或 `failed` 的成功回复后才 ACK。无法解码或没有有效任务 ID 的消息会被拒绝，不重新入队。上报未获确认时，消费者关闭通道，5 秒后重连；进程中断也会使未确认的消息重新入队。重新投递可能导致重复执行合并，并不保证只执行一次。
+
+**重试边界**　当前 [发布端](03_taskService/internal/distributor/rabbitmq.go#L77) 没有等待 RabbitMQ 的发布确认，发送和 PostgreSQL 提交也不是原子操作。消息已送达而状态还没写入时，重试可能重复发送。[04 转写消费者](04_transcriberService/cmd/main.go#L105) 和 [06 转码消费者](06_transcodeService/cmd/main.go#L94) 在处理返回错误后仍会确认消费，不能依赖队列自动重投来补齐上报。
 
 <a id="code"></a>
 
@@ -200,7 +207,8 @@ Worker 先上报 `processing`，再下载各片、调用 `Merge`，最后上传�
 | 最后一片完成 | [UpdateSegmentStatus](03_taskService/internal/meta/segments.go#L127) | [乱序与重复上报](03_taskService/internal/meta/merge_ready_integration_test.go#L16) · [最后两片同时完成](03_taskService/internal/meta/merge_ready_integration_test.go#L82) |
 | 5 份结果只派发 1 条合并消息 | [DispatchMerge](03_taskService/internal/service/merge.go#L25) · [锁定父任务](03_taskService/internal/meta/dispatch.go#L62) · [Publish](03_taskService/internal/distributor/rabbitmq.go#L77) | [消息内容和重复派发](03_taskService/internal/meta/dispatch_merge_integration_test.go#L22) · [失败后并发重试](03_taskService/internal/meta/dispatch_merge_integration_test.go#L112) |
 | 合并各片转写结果 | [Merge](04_transcriberService/internal/transcript/merge.go#L18) · [时间交并比](04_transcriberService/internal/transcript/merge.go#L61) | [顺序和时间戳](04_transcriberService/internal/transcript/merge_test.go#L9) · [重叠处重复识别](04_transcriberService/internal/transcript/merge_test.go#L55) · [时间戳偏差](04_transcriberService/internal/transcript/merge_test.go#L92) |
-| 下载各片 JSON、上传整份转写稿后再上报 | [MergeWorker.Handle](04_transcriberService/internal/worker/merge_worker.go#L37) · [合并与上传](04_transcriberService/internal/worker/merge_worker.go#L47) | [正常合并](04_transcriberService/internal/worker/merge_worker_test.go#L22) · [失败处理](04_transcriberService/internal/worker/merge_worker_test.go#L44) · [静音片](04_transcriberService/internal/worker/merge_worker_test.go#L71) |
+| 从 `merge` 队列接单和确认消费 | [consume](04_transcriberService/cmd/merge/main.go#L59) · [handleDelivery](04_transcriberService/cmd/merge/main.go#L88) | [坏消息、正常完成和进程中断](04_transcriberService/internal/worker/merge_consumer_integration_test.go#L26) · [失败上报与 ACK](04_transcriberService/cmd/merge/main_test.go#L14) |
+| 下载各片 JSON、上传整份转写稿后再上报 | [MergeWorker.Handle](04_transcriberService/internal/worker/merge_worker.go#L37) · [合并与上传](04_transcriberService/internal/worker/merge_worker.go#L53) | [正常合并](04_transcriberService/internal/worker/merge_worker_test.go#L22) · [失败处理](04_transcriberService/internal/worker/merge_worker_test.go#L44) · [静音片](04_transcriberService/internal/worker/merge_worker_test.go#L71) |
 | 确认最终文件并结束父任务 | [UpdateStatus](03_taskService/internal/grpcserver/grpc.go#L83) · [UpdateMergeStatus](03_taskService/internal/meta/merge.go#L24) · [确认最终 JSON](03_taskService/internal/service/merge.go#L59) | [TestReportMerge](03_taskService/internal/meta/report_merge_integration_test.go#L20) |
 
 ### 只跑一次派发和上报测试

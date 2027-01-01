@@ -402,7 +402,9 @@ Exchange `vox.tasks`（direct，持久化）绑定四个持久队列：`transcod
 }
 ```
 
-目前需显式调用 03 内部的 `DispatchMerge`。成功派发后父任务进入 `merge / dispatched`。03 已能接收 `merge` 上报，但 04 尚未接入 `merge` 队列消费入口。
+目前需显式调用 03 内部的 `DispatchMerge`。成功派发后父任务进入 `merge / dispatched`。04 的独立 `merge` 进程每次从同名队列领取一条消息。它不加载转写模型，也不使用云端 API。
+
+合并消费者只在 03 成功接收 `completed` 或 `failed` 后发送 ACK。无法解析的 JSON 或没有有效 `job_id` 的消息直接拒绝且不重新入队。若上报出错，消费者关闭通道并在 5 秒后重连，未确认消息可重新投递。
 
 合并 Worker 用父任务 ID 调用 `UpdateStatus`：
 
@@ -526,5 +528,6 @@ curl -X POST http://localhost:8080/vocab/v1/extract \
 | task | `SHORT_AUDIO_SECONDS` | 转码后音频时长阈值（秒，默认 600） |
 | transcriber（whisper） | `MODEL_PATH` / `TASK_SERVER_ADDR` / `RABBITMQ_ADDR` | 模型路径、任务服务、MQ |
 | transcriber（cloud） | `ELEVENLABS_API_KEY` / `TASK_SERVER_ADDR` / `RABBITMQ_ADDR` / `QUEUE` | ElevenLabs worker，队列默认 `transcribe-short` |
+| transcriber（merge） | `TASK_SERVER_ADDR` / `RABBITMQ_ADDR` | 合并 Worker，固定消费 `merge` 队列，用父任务 ID 上报 |
 | transcoder | `TASK_SERVER_ADDR` / `RABBITMQ_ADDR` | |
 | vocab | `DICT_PATH` | ECDICT CSV 路径 |
