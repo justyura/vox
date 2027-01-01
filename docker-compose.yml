@@ -185,14 +185,23 @@ services:
       context: .
       dockerfile: 04_transcriberService/Dockerfile
     restart: unless-stopped
-    environment:
+    environment: &worker-env
       TASK_SERVER_ADDR: task:50052
       RABBITMQ_ADDR: amqp://vox:vox@rabbitmq:5672
-    depends_on:
+    depends_on: &worker-dependencies
       task:
         condition: service_started
       rabbitmq:
         condition: service_healthy
+
+  merge:
+    image: vox-merge:dev
+    build:
+      context: .
+      dockerfile: 04_transcriberService/Dockerfile.merge
+    restart: unless-stopped
+    environment: *worker-env
+    depends_on: *worker-dependencies
 
   cloud:
     image: vox-cloud:dev

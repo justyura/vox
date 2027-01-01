@@ -1,0 +1,11 @@
+FROM golang:1.27 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY 03_taskService/proto ./03_taskService/proto
+COPY 04_transcriberService ./04_transcriberService
+RUN CGO_ENABLED=0 go build -trimpath -o /out/merge ./04_transcriberService/cmd/merge
+
+# 合并只处理 JSON，不需要 Whisper 的模型和动态库。
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/merge /merge
+ENTRYPOINT ["/merge"]
