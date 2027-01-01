@@ -26,7 +26,7 @@
 | 为什么第 3 片完成了，用户还拿不到结果？ | [任务 ID、文件 ID 和状态](#state) |
 | 怎么找到实现，验证自己的理解？ | [代码和测试](#code) |
 
-**当前进度**　普通请求仍走整段转写。03 可以派发合并消息，04 的独立合并进程可以从 `merge` 队列接单、上传整份 JSON 并上报结果。下发切片间隔、自动派发转写和自动派发合并还没有接通。
+**当前进度**　普通请求仍走整段转写。在切片路径中，03 确认全部 WAV 后自动派发转写。普通请求下发切片间隔、收齐结果后自动派发合并这两步尚未接通。
 
 <a id="services"></a>
 
@@ -90,7 +90,7 @@
 
 下面用 `T` 表示父任务，`S1` 到 `S5` 表示 5 个切片的子任务 ID。实际 ID 是 UUID。**虚线框标出当前流程的断点**，实线部分可以通过测试单独验证。
 
-![切片转写流程。06 切出五份 WAV，03 登记并派发。第 3 片先完成，等全部 5 片都完成后，父任务进入等待合并阶段。下发间隔、自动派发和最终合并尚未接通。](docs/architecture/segmented-audio.svg)
+![切片转写流程。06 切出五份 WAV，03 登记并派发。第 3 片先完成，等全部 5 片都完成后，父任务进入等待合并阶段。下发间隔和自动派发合并尚未接通。](docs/architecture/segmented-audio.svg)
 
 ### 06 怎么选切点？
 
@@ -103,7 +103,7 @@
 
 1. **06 报清单，03 建子任务。** `PrepareSegments` 接收编号和相对原录音的起止毫秒数。03 保存每片的 ID，向 02 申请上传地址。相同清单重试时复用 ID，切点发生变化时拒绝覆盖。
 2. **06 上传，03 核实。** 06 把 5 份 WAV 逐片直传到对象存储，然后用 `T` 调用 `CompleteSegments`。03 按数据库清单向 02 确认每片都存在且非空。只要缺一片，父任务就留在转码阶段。
-3. **03 逐片派发。** `DispatchSegments` 按编号取待派发的切片，为每片准备独立的 WAV 下载地址和 JSON 上传地址，把 `S1` 到 `S5` 分别作为 `job_id` 发往 `transcribe-long`。03 按顺序发消息，多个 04 可以同时处理，完成顺序不受发送顺序限制。
+3. **03 逐片派发。** 上传全部确认后，`CompleteSegments` 自动调用 `DispatchSegments`。03 按编号取待派发的切片，为每片准备独立的 WAV 下载地址和 JSON 上传地址，把 `S1` 到 `S5` 分别作为 `job_id` 发往 `transcribe-long`。03 按顺序发消息，多个 04 可以同时处理，完成顺序不受发送顺序限制。
 4. **04 按切片 ID 上报。** 如果 `S3` 最先完成，04 将 `S3` 放在 `UpdateStatus.task_id` 里。03 查到这片对应的结果文件，向 02 确认文件非空，只把 `S3` 标记为 `completed`。
 
 ### 03 怎么知道结果收齐了？
@@ -141,7 +141,6 @@ Worker 先上报 `processing`，再下载各片、调用 `Merge`，最后上传�
 ### 还差哪几步才能交付一份完整转写稿？
 
 - **下发切片间隔。** [03 的消息结构](03_taskService/internal/distributor/rabbitmq.go#L21) 还未包含 `segment_seconds`。[06](06_transcodeService/internal/worker/worker.go#L78) 收到的默认值是 0，所以普通请求不会触发切片。
-- **自动触发派发。** `CompleteSegments` 成功后，父任务变为 `transcribe-long / pending`。目前测试显式调用 `DispatchSegments`，正常入口还没接上这一步。
 - **自动触发合并。** 最后一片完成后，03 还没有自动调用 `DispatchMerge`。目前需要显式触发派发，04 才有消息可消费。
 
 共用一个 `transcribe` 队列、混合使用 CPU、GPU 和付费 API 是后续设想。当前代码仍区分长短队列。能否混用取决于该队列中的每条消息是否都允许交给任意消费者，例如有些录音可能要求仅在本地处理。
@@ -177,7 +176,7 @@ Worker 先上报 `processing`，再下载各片、调用 `Merge`，最后上传�
 | 场景 | 现在的行为 |
 |---|---|
 | 06 没收到上传地址 | 重发相同切片清单，复用原文件 ID，为仍待上传的文件重新签名。 |
-| 第 4 条消息发送明确失败 | 前 3 片的进度已经分别提交。再次调用派发时从第 4 片继续，复用结果文件 ID。 |
+| 第 4 条消息发送明确失败 | 前 3 片的进度已经分别提交。重发上传完成通知时从第 4 片继续，复用结果文件 ID。 |
 | 04 上报完成，但 02 查不到结果或文件为空 | 03 拒绝完成。补好文件后可再次上报。切片已经完成时，迟到的上报不会改回旧状态。 |
 | 04 明确上报 `failed` | 03 将该片标为 `failed`，不确认结果文件。失败切片的重新调度和父任务处置尚未接通。 |
 | 合并地址签发失败或发送明确失败 | 父任务仍为 `merge / pending`，可再次调用 `DispatchMerge`，复用同一个最终文件 ID。 |
@@ -193,30 +192,30 @@ Worker 先上报 `processing`，再下载各片、调用 `Merge`，最后上传�
 
 ## 5. 代码和测试
 
-想复习一段逻辑，可以先读右侧的测试看预期结果，再看左侧的实现。想知道父任务何时进入等待合并阶段，先看“最后一片完成”这一行。
+[03 测试阅读指南](03_taskService/TESTING.md)按登记、派发、上报、合并解释每个场景。想复习一段逻辑，可以先读右侧的测试看预期结果，再看左侧的实现。
 
 | 想理解的行为 | 实现入口 | 对应测试 |
 |---|---|---|
 | 用户上传，最终下载同一份内容 | [01 文件接口](01_apiService/internal/handler/file.go) · [02 确认上传](02_fileService/internal/service/service.go#L54) | [TestUploadAndDownload](e2e/file_test.go#L64) |
 | 一次整段转写如何走完 | [CreateTask](03_taskService/internal/service/task.go#L27) · [ReportStage](03_taskService/internal/service/task.go#L71) | [TestTranscriptionCompletes](e2e/task_test.go#L16) · [阶段耗时](03_taskService/internal/service/task_timing_test.go#L14) |
 | 定位静音、保留上下文 | [FindSplitPoints](06_transcodeService/internal/normalizer/split_points.go#L24) · [SplitAt](06_transcodeService/internal/normalizer/split_at.go#L21) | [寻找切点](06_transcodeService/internal/normalizer/split_points_test.go#L10) · [切片内容](06_transcodeService/internal/normalizer/split_at_test.go#L10) |
-| 重试复用切片和文件 ID | [PrepareSegments](03_taskService/internal/service/segments.go#L14) · [02 重新签名](02_fileService/internal/service/service.go#L44) | [清单重试](03_taskService/internal/meta/prepare_segments_integration_test.go#L27) · [并发创建](03_taskService/internal/meta/segments_integration_test.go#L44) |
-| 确认所有 WAV 后进入转写 | [06 上传](06_transcodeService/internal/worker/worker.go#L90) · [CompleteSegments](03_taskService/internal/service/segments.go#L85) | [上传失败](06_transcodeService/internal/worker/segments_test.go#L124) · [缺片和补传](03_taskService/internal/meta/complete_segments_integration_test.go#L21) |
-| 第 4 片派发失败后继续 | [DispatchSegments](03_taskService/internal/service/dispatch.go#L12) · [逐片提交](03_taskService/internal/meta/dispatch.go#L17) | [TestDispatchSegments_Retry](03_taskService/internal/meta/dispatch_segments_integration_test.go#L20) |
-| 第 3 片最先完成 | [04 上报](04_transcriberService/internal/reporter/reporter.go#L22) · [03 接收](03_taskService/internal/service/segments.go#L58) · [查库和写状态](03_taskService/internal/meta/segments.go#L116) | [第 3 片先完成](03_taskService/internal/meta/report_segment_integration_test.go#L22) · [重试](03_taskService/internal/meta/report_segment_integration_test.go#L73) · [失败](03_taskService/internal/meta/report_segment_integration_test.go#L142) |
-| 最后一片完成 | [UpdateSegmentStatus](03_taskService/internal/meta/segments.go#L127) | [乱序与重复上报](03_taskService/internal/meta/merge_ready_integration_test.go#L16) · [最后两片同时完成](03_taskService/internal/meta/merge_ready_integration_test.go#L82) |
-| 5 份结果只派发 1 条合并消息 | [DispatchMerge](03_taskService/internal/service/merge.go#L25) · [锁定父任务](03_taskService/internal/meta/dispatch.go#L62) · [Publish](03_taskService/internal/distributor/rabbitmq.go#L77) | [消息内容和重复派发](03_taskService/internal/meta/dispatch_merge_integration_test.go#L22) · [失败后并发重试](03_taskService/internal/meta/dispatch_merge_integration_test.go#L112) |
+| 重试复用切片和文件 ID | [PrepareSegments](03_taskService/internal/service/segments.go#L14) · [02 重新签名](02_fileService/internal/service/service.go#L44) | [清单重试](03_taskService/integration/segments_test.go#L15) · [并发创建](03_taskService/internal/meta/segments_integration_test.go#L32) |
+| 确认所有 WAV 后进入转写 | [06 上传](06_transcodeService/internal/worker/worker.go#L90) · [CompleteSegments](03_taskService/internal/service/segments.go#L85) | [上传失败](06_transcodeService/internal/worker/segments_test.go#L124) · [缺片和补传](03_taskService/integration/segments_test.go#L41) · [自动派发](03_taskService/integration/dispatch_test.go#L16) |
+| 第 4 片派发失败后继续 | [DispatchSegments](03_taskService/internal/service/dispatch.go#L12) · [逐片提交](03_taskService/internal/meta/dispatch.go#L17) | [TestDispatchSegments_Retry](03_taskService/integration/dispatch_test.go#L48) |
+| 第 3 片最先完成 | [04 上报](04_transcriberService/internal/reporter/reporter.go#L22) · [03 接收](03_taskService/internal/service/segments.go#L58) · [查库和写状态](03_taskService/internal/meta/segments.go#L116) | [第 3 片先完成](03_taskService/integration/report_test.go#L16) · [重试](03_taskService/integration/report_test.go#L39) · [失败](03_taskService/integration/report_test.go#L80) |
+| 最后一片完成 | [UpdateSegmentStatus](03_taskService/internal/meta/segments.go#L127) | [乱序与重复上报](03_taskService/integration/report_test.go#L96) · [最后两片同时完成](03_taskService/integration/report_test.go#L129) |
+| 5 份结果只派发 1 条合并消息 | [DispatchMerge](03_taskService/internal/service/merge.go#L25) · [锁定父任务](03_taskService/internal/meta/dispatch.go#L62) · [Publish](03_taskService/internal/distributor/rabbitmq.go#L77) | [消息内容和重复派发](03_taskService/integration/merge_test.go#L19) · [失败后并发重试](03_taskService/integration/merge_test.go#L57) |
 | 合并各片转写结果 | [Merge](04_transcriberService/internal/transcript/merge.go#L18) · [时间交并比](04_transcriberService/internal/transcript/merge.go#L61) | [顺序和时间戳](04_transcriberService/internal/transcript/merge_test.go#L9) · [重叠处重复识别](04_transcriberService/internal/transcript/merge_test.go#L55) · [时间戳偏差](04_transcriberService/internal/transcript/merge_test.go#L92) |
 | 从 `merge` 队列接单和确认消费 | [consume](04_transcriberService/cmd/merge/main.go#L59) · [handleDelivery](04_transcriberService/cmd/merge/main.go#L88) | [坏消息、正常完成和进程中断](04_transcriberService/internal/worker/merge_consumer_integration_test.go#L26) · [失败上报与 ACK](04_transcriberService/cmd/merge/main_test.go#L14) |
 | 下载各片 JSON、上传整份转写稿后再上报 | [MergeWorker.Handle](04_transcriberService/internal/worker/merge_worker.go#L37) · [合并与上传](04_transcriberService/internal/worker/merge_worker.go#L53) | [正常合并](04_transcriberService/internal/worker/merge_worker_test.go#L22) · [失败处理](04_transcriberService/internal/worker/merge_worker_test.go#L44) · [静音片](04_transcriberService/internal/worker/merge_worker_test.go#L71) |
-| 确认最终文件并结束父任务 | [UpdateStatus](03_taskService/internal/grpcserver/grpc.go#L83) · [UpdateMergeStatus](03_taskService/internal/meta/merge.go#L24) · [确认最终 JSON](03_taskService/internal/service/merge.go#L59) | [TestReportMerge](03_taskService/internal/meta/report_merge_integration_test.go#L20) |
+| 确认最终文件并结束父任务 | [UpdateStatus](03_taskService/internal/grpcserver/grpc.go#L83) · [UpdateMergeStatus](03_taskService/internal/meta/merge.go#L24) · [确认最终 JSON](03_taskService/internal/service/merge.go#L59) | [TestReportMerge](03_taskService/integration/merge_test.go#L91) |
 
-### 只跑一次派发和上报测试
+### 只跑 03 的切片业务集成测试
 
 在仓库根目录运行。GoLand 中选择同一个包，在 Go tool arguments 填 `-tags=integration`。
 
 ```bash
-go test -tags=integration -count=1 -v -run '^(TestDispatchSegments_Retry|TestReportSegment_.*|TestDispatchMerge.*|TestReportMerge)$' ./03_taskService/internal/meta
+go test -tags=integration -count=1 -v ./03_taskService/integration
 ```
 
 测试使用真实 PostgreSQL。未设置 `TEST_DATABASE_URL` 时会通过 Docker 启动临时数据库并自动清理。上报测试通过进程内 gRPC 调用 03，模拟 02 和 RabbitMQ，无需启动 Whisper。它验证了派发和记录结果的逻辑，不能据此推断切片已经端到端跑通或已经提速。
