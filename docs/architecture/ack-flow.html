@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vox · ACK 该在什么时候发？</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:clamp(6px,1.7vw,22px);background:#edf2f8;color:#172639;font:15px/1.5 system-ui,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+main{margin:auto;max-width:min(1000px,max(720px,calc((100vh - 192px)*1.3)))}
+nav,.controls,.buttons{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{margin:0 0 12px}
+button,select{appearance:auto;cursor:pointer;border:1px solid #cbd9ea;border-radius:9px;color:#203b5b;background:white;font-family:inherit;font-weight:600;font-size:14px;line-height:1.45;min-height:38px;padding:7px 13px}
+button[aria-pressed=true],#play{background:#175fbb;border-color:#175fbb;color:#fff}
+button:disabled{opacity:.42;cursor:default}
+button:not(:disabled):hover,select:hover{border-color:#175fbb}
+:focus-visible{outline:3px solid #3984da;outline-offset:3px}
+nav span{margin-left:auto;color:#4b637e;font-size:13px}
+article{border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px #d6e1ef,0 5px 24px #213e620b}
+svg{display:block;width:100%;font-family:Arial,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+svg text{user-select:none}
+.controls{padding:13px 16px 15px;font-size:14px}
+#seek{margin:0 0 4px;width:100%;accent-color:#175fbb;cursor:pointer}
+#jump{flex:1;min-width:0;text-overflow:ellipsis}
+#play{min-width:84px}
+#key{color:#15549c;border-color:#b4d2f3;background:#f0f6ff}
+details{border-top:1px solid #dce5ef;color:#334e6b;font-size:14px}
+summary{padding:13px 18px;cursor:pointer;font-weight:600;color:#14549e}
+section{padding:0 20px 10px}section p{margin:0 0 11px}
+code{font:13px/1.55 Menlo,Consolas,monospace;overflow-wrap:anywhere;color:#244d7c}
+footer{text-align:center;margin:12px 0 0;color:#526780;font-size:13px}
+.sr{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+@media(max-width:760px){nav span{display:none}.controls,nav,.buttons{gap:5px}.controls{padding:10px}button,select{font-size:13px;padding:6px 9px}#play{min-width:68px}#jump{order:3;flex-basis:100%}#speed{margin-left:auto}}
+@media(max-width:540px){nav{display:grid;grid-template-columns:1fr 1fr;margin-bottom:7px}article{border-radius:11px}.controls{display:grid;grid-template-columns:minmax(0,1fr) auto auto}#seek,#jump{grid-column:1/-1}.buttons button{padding:5px 0;flex:1;min-width:0}.buttons{flex-wrap:nowrap}#play{min-width:53px}#key,#speed{padding-inline:5px}#jump{width:100%}summary{padding:10px}footer{font-size:12px}}
+</style>
+<main>
+  <h1 class="sr">两种手动 ACK 策略如何处理同一条消息</h1>
+  <nav aria-label="选择对照场景">
+    <button data-mode="outage">完成上报未送达</button>
+    <button data-mode="crash">ACK 前宕机</button>
+    <button data-mode="failure">业务处理失败</button>
+    <button data-mode="lost">03 的回复丢失</button>
+    <span>空格 暂停　← → 逐步看</span>
+  </nav>
+  <article>
+    <svg id="scene" viewBox="0 0 1000 774" role="img" aria-labelledby="name desc" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="controls">
+      <input type="range" id="seek" aria-label="动画进度" min="0" max="1000" step="1" value="0">
+      <div class="buttons">
+        <button id="prev" aria-label="上一步">上一步</button>
+        <button id="play">暂停</button>
+        <button id="next" aria-label="下一步">下一步</button>
+      </div>
+      <select id="jump" aria-label="跳到某一步"></select>
+      <button id="key">看关键帧</button>
+      <select id="speed" aria-label="播放速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+    </div>
+    <details id="more">
+      <summary>对照源码：为什么 Handle() 返回错误，有时仍然应该 ACK？</summary>
+      <section>
+        <p><b>原有转写与转码消费者：</b>关闭自动确认，但 <code>Handle()</code> 一返回就执行 <code>d.Ack(false)</code>，即使上报出错。这里的 <code>false</code> 表示只确认这一条，不是“不确认”。<br><code>04_transcriberService/cmd/main.go:111</code> · <code>04_transcriberService/cmd/cloud/main.go:113</code> · <code>06_transcodeService/cmd/main.go:102</code></p>
+        <p><b>合并消费者：</b>03 对 <code>completed</code> 回复成功，或者对 <code>failed</code> 回复成功并由 Worker 返回 <code>ErrMergeFailureReported</code>，才确认这次消费。无法解析或缺少有效任务 ID 的坏消息走 <code>Reject(false)</code>，不重新入队。<br><code>04_transcriberService/cmd/merge/main.go:88</code> · <code>04_transcriberService/internal/worker/merge_worker.go:37</code></p>
+        <p><b>上报出错：</b>合并消费者不 ACK，关闭通道。RabbitMQ 可把消息交给其他消费者；当前进程等 5 秒再重连。若调用只是还在等待，通道也没断，消息仍是 Unacked，不会因画面里的时间流逝自动重投。</p>
+        <p><b>实际验证：</b>集成测试发送坏 JSON、任务 A、任务 B。模拟 03 在收到 B 的完成上报后不回复，此时终止消费者。只有 B 重新入队，且原始消息一致。这个测试验证中断重投，不代表整条业务链只执行一次。<br><code>04_transcriberService/internal/worker/merge_consumer_integration_test.go:26</code> · <code>04_transcriberService/cmd/merge/main_test.go:14</code></p>
+      </section>
+    </details>
+  </article>
+  <footer>两行是同一故障的独立对照，不是同一任务依次经过两个 Worker。仅演示消费侧，非实时追踪。</footer>
+  <div id="announce" class="sr" aria-live="polite"></div>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const palette={ink:'#172b45',sub:'#526780',line:'#cedceb',blue:'#196bc9',blueInk:'#124e98',pale:'#e7f2ff',
+  orange:'#e96c24',red:'#bf3d3d',pink:'#fff0ed',green:'#08745c',mint:'#e1f6ed',grey:'#697f98',white:'#fff'};
+const {ink,sub,line,blue,blueInk,pale,orange,red,pink,green,mint,grey,white}=palette;
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const num=n=>String(n).padStart(2,'0');
+const icons={
+  queue:'M3 5H29V10H3ZM3 14H29V19H3ZM3 23H20V28H3ZM25 22L30 26L25 30',
+  worker:'M6 6H26V26H6ZM11 11H21V21H11ZM11 2V6M21 2V6M11 26V30M21 26V30M2 11H6M2 21H6M26 11H30M26 21H30',
+  db:'M3 8C3 1 29 1 29 8S3 15 3 8V24C3 31 29 31 29 24V8M3 16C3 23 29 23 29 16',
+  envelope:'M2 6H30V26H2ZM2 7L16 18L30 7',
+  tick:'M5 16L13 24L28 8',cross:'M7 7L25 25M25 7L7 25',
+  rewind:'M6 13A11 11 0 1 1 7 24M6 4V14H16',clock:'M16 3A13 13 0 1 0 16.01 3M16 8V16L22 20',
+  upload:'M16 22V3M8 11L16 3L24 11M4 21V28H28V21',wave:'M3 12V20M8 7V25M13 3V29M19 8V24M24 5V27M29 12V20'
+};
+function rect(x,y,w,h,r,fill,stroke='none',sw=1){return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`}
+function path(d,color,sw,extra=''){return `<path d="${d}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`}
+function icon(name,x,y,w,color,sw=2.2){return `<g transform="translate(${x} ${y}) scale(${w/32})">${path(icons[name],color,sw)}</g>`}
+function dot(x,y,r,c){return `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`}
+function text(x,y,s,size=20,weight=500,fill=ink,anchor='start'){return `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" fill="${fill}">${esc(s)}</text>`}
+function mid(x,y,s,size,weight,fill){return text(x,y,s,size,weight,fill,'middle')}
+function pill(x,y,w,h,s,bg,fg,size=18){return rect(x,y,w,h,9,bg)+mid(x+w/2,y+h/2+size*.34,s,size,700,fg)}
+
+// 两行的队列和任务状态各自独立：上报改变 03，ACK 改变 RabbitMQ。
+// 动作格式：队列状态、Worker 主/副标题、03 状态、左/右两条连线。
+function lane(q,action,detail,db,left='',right='',tone='plain'){return {q,action,detail,db,left,right,tone}}
+function step(title,note,old,merge=old,duration=3700){return {title,note,lanes:[old,merge],duration}}
+const delivery=lane('held','领取任务 T','Handle()','dispatched','deliver');
+const processing=lane('held','上报开工','Report(processing)','processing','','start');
+const uploaded=lane('held','结果已上传','还没上报完成','processing','','','upload');
+const rpcError=lane('held','上报出错','Handle() 返回错误','processing','','broken','bad');
+const stranded=lane('gone','不再处理 T','消息已被确认','stuck','absent','','muted');
+const requeued=lane('again','等待重新接单','尚未 ACK','processing','back','','retry');
+const reported=lane('held','再次上报完成','Report(completed)','completed','','report');
+const reply=lane('held','收到 03 回复','Handle() 成功返回','completed','','reply','ok');
+const finalAck=lane('gone','确认消费','d.Ack(false)','completed','ack','','ok');
+const finished=lane('gone','处理完成','已 ACK','completed','acked','','ok');
+const first=[
+  step('两种策略都从同一条消息开始','队列里只有任务 T。两边都关闭了自动 ACK，消息交给 Worker 后不会立即被移除。',lane('ready','等待接单','autoAck = false','dispatched'),undefined,2700),
+  step('领取消息，不等于确认消费','T 从 Ready（等待领取）变成 Unacked（已投递、未确认）。此时队列仍保留着它。',delivery),
+  step('任务进度由 03 记录','Worker 通过 gRPC 上报 processing。03 更新任务状态；RabbitMQ 仍在等 ACK。',processing)
+];
+const sendResult=step('文件已上传，用户还看不到完成','Worker 已把结果写进对象存储。仅靠上传，03 并不知道任务做完了。',uploaded,undefined,3100);
+const failureReply=lane('held','失败已上报','03 已回复成功','failed','','reply','ok');
+const failureACK=lane('gone','确认消费','d.Ack(false)','failed','ack','','ok');
+const stories={
+  outage:{label:'完成上报未送达',key:5,steps:[...first,sendResult,
+    step('故障：03 没收到 completed','假设完成上报在途中丢失，gRPC 返回错误。03 仍显示处理中，Worker 与 RabbitMQ 的连接还在。',rpcError,undefined,4600),
+    step('关键区别：上报出错，还发 ACK 吗？','原逻辑记下错误就发 ACK。合并 Worker 不发 ACK，而是关闭通道，让 RabbitMQ 收回消息。',
+      lane('gone','仍然 ACK','d.Ack(false)','stuck','wrongAck','failedLink','bad'),
+      lane('again','不发 ACK','ch.Close()','processing','close','failedLink','retry'),5300),
+    step('同样是 processing，谁还能重试？','看左侧：原逻辑的 Ready 和 Unacked 都为 0，队列无法重投。新策略下 Ready 回到 1，T 可以被再次领取。',stranded,requeued,5000),
+    step('03 恢复后，消费者重新领取 T','假设文件地址仍有效。其他消费者可以接手，原合并进程也会在 5 秒后重连。',stranded,
+      lane('held','重新领取 T','重新执行合并','processing','resend','','retry'),4000),
+    step('重新合并，再上报 completed','重投的是整条消息，不只是重发一次状态。03 核实最终文件后，才把任务记为 completed。',stranded,reported,4100),
+    step('03 回复成功，队列仍在等','现在用户已经能看到完成，但 RabbitMQ 还没有收到消费确认。它仍然保留 T。',stranded,reply,3600),
+    step('现在才告诉 RabbitMQ：可以移除了','合并 Worker 收到 03 的成功回复后发 ACK，RabbitMQ 移除这条消息。',stranded,finalAck,3600),
+    step('同样是空队列，用户看到的结果却不同','原逻辑可能让任务一直卡在处理中。新策略保留了重投机会，这次重试成功了，但任务也可能重复执行。',stranded,finished,5700)
+  ]},
+  crash:{label:'ACK 前宕机',key:5,steps:[...first,sendResult,
+    step('已发送完成上报，正在等 03 回复','这里没有返回错误，Handle() 还没有结束。两种策略此刻都没有发 ACK。',lane('held','等待 03 回复','Handle() 未返回','unknown','','report')),
+    step('此时强制终止 Worker','连接中断后，RabbitMQ 发现这条消息还没收到 ACK。两种手动确认策略都会保留重投机会。',lane('again','进程中断','未执行 ACK','unknown','close','failedLink','bad'),undefined,4900),
+    step('两边都可以重新投递 T','这和“上报已经返回错误，进程还在运行”不同。此处 Worker 在执行 ACK 之前就退出了。',lane('again','等待接手','未确认消息已返回','unknown','back','','retry'),undefined,4600),
+    step('实测：只有未确认的任务 B 回到了队列','合并消费者测试中，A 已收到成功回复并 ACK；B 在等回复时被终止。取回的 B 带有 Redelivered 标记。',lane('again','可以重新投递','两边都是手动确认','unknown','back','','retry'),undefined,5600)
+  ]},
+  failure:{label:'业务处理失败',key:5,steps:[...first,
+    step('处理失败，但 03 可以正常通信','例如所需文件下载失败。Worker 要告诉 03 这次任务失败了，而不是上报 completed。',lane('held','处理失败','准备上报 failed','processing','','','bad')),
+    step('03 收到 failed 并记录失败','业务处理失败和上报失败是两件事。这里 03 已知道任务结果，用户可以查到失败状态。',lane('held','上报失败状态','Report(failed)','failed','','failReport','bad')),
+    step('同样返回错误，原因却不同','03 已经成功接收 failed。合并 Worker 用 ErrMergeFailureReported 区分这种情况与上报出错。',failureReply,undefined,4700),
+    step('任务失败，也可以 ACK','ACK 只表示这条消息可以结束消费，不表示转写成功。03 已记录失败，两边都确认消费。',failureACK,undefined,4800),
+    step('队列已移除，任务仍是 failed','是否重新执行失败任务，属于业务重试策略。这里不会让同一条失败消息无限重跑。',lane('gone','已确认消费','不再投递 T','failed','acked','','muted'),undefined,4600)
+  ]},
+  lost:{label:'03 的回复丢失',key:6,steps:[...first,sendResult,
+    step('这次，03 已经收到完成上报','03 已核实最终文件，数据库中是 completed。与第一个场景相反，这次丢的是返回途中的回复。',lane('held','已发完成上报','等待回复','completed','','report')),
+    step('回复丢失，Worker 无法判断结果','Worker 收到通信错误。它分不清“03 没收到请求”和“03 已经写完但回复丢了”。',lane('held','没收到回复','Handle() 返回错误','completed','','replyLost','bad'),undefined,4500),
+    step('新策略宁可重投，也不猜测是否成功','原逻辑仍 ACK；合并消费者不 ACK，关闭通道。此时数据库已经完成，队列里却又有了 T。',
+      lane('gone','仍然 ACK','d.Ack(false)','completed','ack','','muted'),lane('again','不发 ACK','关闭消费通道','completed','close','','retry'),4900),
+    step('为什么还需要幂等？','03 不会因重复上报改写终态，但 04 可能再次下载、合并和上传。这不是“恰好执行一次”。',
+      finished,lane('held','可能重复合并','同一条消息 T','completed','resend','','retry'),5500)
+  ]}
+};
+const queues={
+  ready:['等待领取',1,0,'envelope',blueInk,pale],held:['等待 ACK',0,1,'clock',blueInk,pale],
+  again:['已重新入队',1,0,'rewind',blueInk,pale],gone:['消息已移除',0,0,'tick',sub,'#eef2f7']
+};
+const states={
+  dispatched:['dispatched','已派发',sub,'#f1f5fa'],processing:['processing','处理中',blueInk,pale],
+  stuck:['processing','可能一直处理中',red,pink],completed:['completed','已完成',green,mint],
+  failed:['failed','已记录失败',red,pink],unknown:['未获回复','写入结果未知',sub,'#f1f5fa']
+};
+// 方向以屏幕为准：左侧是消费通道，右侧是 Worker 与任务服务的 gRPC 调用。
+const wires={
+  deliver:['投递 T',1,blue],resend:['重投 T',1,blue],start:['开工上报',1,blue],
+  report:['完成上报',1,blue],failReport:['上报 failed',1,blue],reply:['回复 OK',-1,green],
+  broken:['上报中断',1,red,'break'],replyLost:['回复丢失',-1,red,'break'],
+  wrongAck:['ACK',-1,red],ack:['ACK',-1,green],close:['断开通道',-1,orange,'cut'],
+  failedLink:['未送达',0,red,'stop'],absent:['无法重投',0,grey,'stop'],back:['可重投',0,blue,'hold'],acked:['已 ACK',0,green,'hold']
+};
+const narrow=matchMedia('(max-width:600px)');
+let mode='outage',index=0,phase=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+let W,L,R,C,side,core,small,lastKey='',lastTick=0;
+function resize(){
+  small=narrow.matches;W=small?640:1000;L=small?91:145;R=W-L;C=W/2;side=small?156:218;core=small?186:242;
+  el('scene').setAttribute('viewBox',`0 0 ${W} ${small?834:774}`);lastKey='';render();
+}
+const px=(normal,slim)=>small?slim:normal;
+const measure=document.createElement('canvas').getContext('2d');
+function fit(s,max,size){
+  measure.font=`700 ${size}px Arial,"PingFang SC","Hiragino Sans GB",sans-serif`;
+  return Math.min(size,size*max/Math.max(1,measure.measureText(s).width));
+}
+function wrap(s,max,size){
+  measure.font=`500 ${size}px Arial,"PingFang SC","Hiragino Sans GB",sans-serif`;
+  const width=line=>measure.measureText(line).width;
+  if(width(s)<=max)return [s];
+  // 优先在句子或短语结束处换行，避免把最后几个字单独挤到下一行。
+  const cuts=Array.from(s.matchAll(/[。，；：？]/g),m=>m.index+1)
+    .filter(i=>width(s.slice(0,i))<=max&&width(s.slice(i))<=max);
+  if(cuts.length){
+    const split=cuts.sort((a,b)=>Math.abs(a-s.length/2)-Math.abs(b-s.length/2))[0];
+    return [s.slice(0,split),s.slice(split)];
+  }
+  const lines=[''];
+  for(const word of s.match(/[A-Za-z0-9()._]+|./gu)){
+    if(measure.measureText(lines.at(-1)+word).width>max&&!/^[。？：、，；”]/.test(word))lines.push('');
+    lines[lines.length-1]+=word;
+  }
+  return lines;
+}
+function heading(story){
+  const x=px(30,16), badge=px(208,191);
+  let g=rect(0,0,W,px(774,834),0,'#f3f7fc');
+  g+=rect(0,0,W,104,0,white)+rect(x,19,40,40,10,blue)+icon('wave',x+5,24,30,white);
+  g+=text(x+53,50,'ACK 该在什么时候发？',px(33,28),700,ink);
+  g+=pill(W-badge-x,20,badge,37,story.label,pale,blueInk,px(21,19));
+  g+=text(x,87,small?'两边都是手动 ACK。03 记录任务结果，RabbitMQ 管消息去留。':'两边都是手动 ACK。上报告诉 03 任务结果，ACK 告诉 RabbitMQ 这条消息可以移除。',px(21,18),500,sub);
+  g+=path(`M0 105H${W}`,'#dbe5f1',1);
+  for(const [cx,key,name,dx] of [[L,'queue','RabbitMQ',px(84,72)],[C,'worker','Worker',px(66,61)],[R,'db','03 任务服务',px(92,74)]]){
+    g+=icon(key,cx-dx,123,px(30,24),sub)+text(cx-dx+px(41,31),146,name,px(24,20),700);
+  }
+  return g;
+}
+function wire(x1,x2,y,key,id){
+  const [label,dir,color,style]=wires[key]||['',0,'#c0cedf','idle'];
+  const half=(x1+x2)/2;
+  let z='';
+  if(style==='idle')return path(`M${x1} ${y}H${x2}`,color,2.5,'stroke-dasharray="4 7"');
+  z+=mid(half,y-27,label,fit(label,x2-x1+8,px(21,17)),700,color===orange?'#984008':color);
+  if(!dir){
+    z+=path(`M${x1} ${y}H${x2}`,color,2.5,'stroke-dasharray="5 6"');
+    return z+dot(half,y,14,white)+icon(style==='stop'?'cross':key==='back'?'rewind':'tick',half-12,y-12,24,color,3.2);
+  }
+  const from=dir>0?x1:x2,to=dir>0?x2:x1;
+  z+=path(`M${from} ${y}H${to-dir*7}`,color,3.4,style?'stroke-dasharray="6 6"':'');
+  if(style!=='break')z+=`<path d="M${to} ${y}l${-dir*13} -8v16Z" fill="${color}"/>`;
+  const ack=key==='ack'||key==='wrongAck';
+  const glyph=ack?dot(0,0,14,color)+icon('tick',-11,-11,22,white,3.6):style==='cut'?dot(0,0,13,white)+icon('cross',-14,-14,28,color,3.4):rect(-16,-12,32,24,6,white,color,2)+icon('envelope',-13,-13,26,color,1.8);
+  z+=`<g data-packet="${id}" data-from="${from}" data-to="${to}" data-y="${y}" data-motion="${style||'send'}">${glyph}</g>`;
+  if(style==='break'||style==='cut')z+=`<g data-cross="${id}">${dot(half,y,15,red)+icon('cross',half-13,y-13,26,white,3.8)}</g>`;
+  return z;
+}
+function row(lane,i,arrived){
+  const y=167+i*211,cy=y+120;
+  const highlight=i===1;
+  const previous=stories[mode].steps[Math.max(0,index-1)].lanes[i];
+  const q=(lane.left&&!arrived&&['deliver','resend','ack','wrongAck','close'].includes(lane.left))?previous.q:lane.q;
+  const db=(lane.right&&!arrived&&['start','report','failReport','broken'].includes(lane.right))?previous.db:lane.db;
+  const [qLabel,ready,held,mark,qInk,qFill]=queues[q];
+  const [state,name,stateInk,stateFill]=states[db];
+  const workerInk=lane.tone==='bad'?red:lane.tone==='ok'?green:ink;
+  const x=px(16,6),pad=px(35,14);
+  let g=rect(x,y,W-2*x,198,16,white,highlight?'#94bbee':line,1.7);
+  g+=pill(pad,y+11,px(100,81),33,highlight?'新策略':'原有策略',highlight?'#175fbb':'#e6edf6',highlight?white:'#324c6d',px(18,16));
+  g+=text(pad+px(115,91),y+35,highlight?'04 合并 Worker':'04 转写 / 06 转码',px(23,19),700);
+  const rule=highlight?'03 确认终态后才 ACK':'Handle 返回就 ACK，出错也发';
+  g+=text(W-pad,y+34,rule,px(20,17),550,highlight?blueInk:sub,'end');
+  g+=rect(L-side/2,y+57,side,124,12,qFill,'none');
+  const offset=px(87,67);
+  g+=icon(mark,L-offset,cy-39,px(28,23),qInk,2.5);
+  g+=text(L-offset+px(36,27),cy-16,qLabel,fit(qLabel,side-px(57,39),px(25,20)),700,qInk);
+  g+=path(`M${L} ${cy+2}v46`,'#c1d2e5',1.2);
+  for(const [dx,label,v] of [[-side*.24,'Ready',ready],[side*.24,'Unacked',held]]){
+    g+=mid(L+dx,cy+18,label,px(17,15),550,sub)+mid(L+dx,cy+47,v,26,700,v?blueInk:grey);
+  }
+  g+=rect(C-core/2,y+57,core,124,12,'#f8fafd',lane.tone==='bad'?red:lane.tone==='retry'?blue:line,1.6);
+  g+=mid(C,cy-(lane.tone==='upload'?0:8),lane.action,fit(lane.action,core-12,px(27,23)),700,workerInk);
+  g+=mid(C,cy+29,lane.detail,fit(lane.detail,core-14,px(20,17)),550,sub);
+  if(lane.tone==='upload')g+=`<g data-upload="${i}">${icon('upload',C-11,cy-54,22,blue,2.7)}</g>`;
+  g+=rect(R-side/2,y+57,side,124,12,stateFill);
+  g+=mid(R,cy-8,state,fit(state,side-14,px(26,21)),700,stateInk)+mid(R,cy+29,name,fit(name,side-10,px(21,18)),550,stateInk);
+  g+=wire(L+side/2+7,C-core/2-7,cy+7,lane.left,`${i}L`);
+  g+=wire(C+core/2+7,R-side/2-7,cy+7,lane.right,`${i}R`);
+  return g;
+}
+function footer(story,s){
+  const x=px(30,17),y=594;
+  const color='#bbdbff';
+  let z=rect(0,y,W,px(180,240),0,'#152e4c');
+  z+=text(x,y+46,`${num(index+1)} / ${num(story.steps.length)}`,px(22,19),700,color);
+  const tx=x+px(115,95);
+  z+=text(tx,y+47,s.title,fit(s.title,W-tx-x,px(29,25)),700,white);
+  const size=px(23,22),lines=wrap(s.note,W-2*x-10,size);
+  for(let i=0;i<lines.length;i++)z+=text(x,y+91+i*px(34,36),lines[i],size,500,'#e4f0ff');
+  const unit=(W-2*x)/story.steps.length,ty=px(750,811);
+  for(let i=0;i<story.steps.length;i++)z+=rect(x+unit*i,ty,unit-5,5,3,i<index?'#99c8ff':'#465f7a');
+  return z+`<rect id="progress" x="${x+unit*index}" y="${ty}" width="0" height="5" rx="3" data-width="${unit-5}" fill="white"/>`;
+}
+function render(){
+  const story=stories[mode],s=story.steps[index],arrived=phase>=.66;
+  const key=`${mode}.${index}.${arrived}.${small}`;
+  if(lastKey!==key){
+    const slideChanged=lastKey.split('.').slice(0,2).join('.')!==`${mode}.${index}`;
+    el('scene').innerHTML=`<title id="name">${esc(s.title)}</title><desc id="desc">${esc(s.note)}</desc>`+heading(story)+row(s.lanes[0],0,arrived)+row(s.lanes[1],1,arrived)+footer(story,s);
+    if(slideChanged)el('announce').textContent=s.title+'。'+s.note;
+    lastKey=key;
+    el('jump').value=index;el('prev').disabled=index===0;el('next').disabled=index===story.steps.length-1;
+  }
+  const p=Math.min(1,Math.max(0,(phase-.05)/.61));
+  for(const packet of el('scene').querySelectorAll('[data-packet]')){
+    const {from,to,y,motion}=packet.dataset;
+    const cut=motion==='cut'||motion==='break';
+    const x=Number(from)+(to-from)*(cut?.12+.38*Math.min(1,p*1.55):.10+.78*p);
+    packet.setAttribute('transform',`translate(${x} ${y})`);
+    packet.setAttribute('opacity',String(cut&&p>.62?0:Math.min(1,(1-p)*8)));
+  }
+  for(const node of el('scene').querySelectorAll('[data-cross]'))node.setAttribute('opacity',p>.62?'1':'0');
+  for(const node of el('scene').querySelectorAll('[data-upload]'))node.setAttribute('transform',`translate(0 ${-4*Math.sin(phase*Math.PI*5)})`);
+  el('progress').setAttribute('width',String(phase*el('progress').dataset.width));
+  el('seek').value=(index+phase)/story.steps.length*1000;
+  el('seek').setAttribute('aria-valuetext',`${index+1} / ${story.steps.length} ${s.title}`);
+}
+function play(value){playing=value;lastTick=0;el('play').textContent=value?'Ⅱ 暂停':'▶ 播放'}
+function choose(key){
+  mode=key;index=0;phase=0;
+  for(const tab of document.querySelectorAll('[data-mode]'))tab.setAttribute('aria-pressed',String(tab.dataset.mode===key));
+  el('jump').replaceChildren(...stories[key].steps.map((s,i)=>new Option(`${num(i+1)}　${s.title}`,i)));
+  render();
+}
+function jump(i){play(false);index=Math.max(0,Math.min(i,stories[mode].steps.length-1));phase=.84;render()}
+function tick(now){
+  if(playing){
+    const dt=lastTick?Math.min(now-lastTick,120):0;lastTick=now;
+    const list=stories[mode].steps;
+    phase+=dt*Number(el('speed').value)/list[index].duration;
+    if(phase>=1){index=(index+1)%list.length;phase=0}
+    render();
+  }
+  requestAnimationFrame(tick);
+}
+for(const tab of document.querySelectorAll('[data-mode]'))tab.onclick=()=>{choose(tab.dataset.mode);play(!matchMedia('(prefers-reduced-motion: reduce)').matches)};
+el('play').onclick=()=>play(!playing);
+el('prev').onclick=()=>jump(index-1);el('next').onclick=()=>jump(index+1);
+el('jump').onchange=e=>jump(Number(e.target.value));el('key').onclick=()=>jump(stories[mode].key);
+el('seek').oninput=e=>{play(false);const f=Math.min(.999999,e.target.value/1000)*stories[mode].steps.length;index=Math.floor(f);phase=f-index;render()};
+el('more').ontoggle=()=>{if(el('more').open)play(false)};
+addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.target.matches('select,input'))return;
+  if(e.code==='Space'&&!e.target.matches('button,summary')){e.preventDefault();play(!playing)}
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();jump(index+(e.key==='ArrowLeft'?-1:1))}
+});
+narrow.addEventListener('change',resize);resize();choose('outage');play(playing);requestAnimationFrame(tick);
+</script>
+</html>

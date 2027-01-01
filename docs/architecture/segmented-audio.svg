@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="1366" viewBox="0 0 960 1366" role="img" aria-labelledby="title desc">
   <title id="title">切片转写  ·  从一个父任务到五个子任务</title>
-  <desc id="desc">普通消息未携带切片间隔。启用后 06 切片，03 登记并确认，逐片派发，04 以切片 ID 上报。收齐结果后，03 可向 merge 队列派发一条消息，并在接收完成上报、确认最终文件后结束父任务。自动派发和 04 的合并队列消费入口尚未接通。</desc>
+  <desc id="desc">普通消息未携带切片间隔。启用后 06 切片，03 登记并确认，逐片派发，04 以切片 ID 上报。收齐结果后，03 可向 merge 队列派发一条消息。04 的独立消费者处理合并任务，等 03 确认上报后再 ACK。自动派发尚未接通。</desc>
   <defs>
     <marker id="blue" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#257de0"/></marker>
     <marker id="file" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="9" refY="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#f47230"/></marker>
@@ -94,10 +94,10 @@
     <rect x="32" y="1120" width="896" height="77" rx="10" fill="#f5f8fc" stroke="#257de0" stroke-width="1.5"/>
     <text x="53" y="1152" font-size="19" font-weight="700" text-anchor="start" fill="#172639">显式调用 DispatchMerge  /  03 向 merge 队列发送一条消息</text>
     <text x="53" y="1180" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">job_id 换回 T，附上各片时间、5 个 JSON 下载地址和 1 个上传地址。提交后为 merge / dispatched。</text>
-    <path d="M480 1198 V1226" stroke="#40536a" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#ink)" stroke-dasharray="6 5"/>
+    <path d="M480 1198 V1226" stroke="#257de0" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#blue)"/>
     <rect x="32" y="1229" width="896" height="102" rx="10" fill="#f5f8fc" stroke="#257de0" stroke-width="1.5"/>
-    <text x="53" y="1263" font-size="19" font-weight="700" text-anchor="start" fill="#172639">04 上报合并完成，03 向 02 确认整份 JSON 后结束父任务 T</text>
-    <text x="53" y="1292" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">文件缺失或为空时可以补传后重报。成功或失败后，迟到的上报不能改写结果。</text>
-    <text x="53" y="1316" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">虚线处待接入：03 自动派发合并任务、04 从 merge 队列接单。现有测试分别验证处理和上报。</text>
+    <text x="53" y="1263" font-size="19" font-weight="700" text-anchor="start" fill="#172639">04 从 merge 队列接单，合并并上传整份 JSON</text>
+    <text x="53" y="1292" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">04 用父任务 T 上报 completed。03 向 02 确认最终文件非空，记录完成时间并回复。</text>
+    <text x="53" y="1316" font-size="16" font-weight="400" text-anchor="start" fill="#40536a">04 收到回复后才向 RabbitMQ 发送 ACK。若在确认前断开，未确认的消息可以重新投递。</text>
   </g>
 </svg>
