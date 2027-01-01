@@ -94,11 +94,10 @@ func (t *TaskServer) CompleteSegments(ctx context.Context, taskID uuid.UUID) err
 	if len(files) == 0 {
 		return ErrSegmentsNotReady
 	}
-	// 首次确认已成功，但 06 没收到响应。不要再向 02 确认或重置父任务状态。
-	if segmentUploadsConfirmed(task.Stage) {
-		return nil
+	if task.Stage != "transcode" {
+		return t.resumeSegmentDispatch(ctx, task)
 	}
-	if task.Stage != "transcode" || task.Status != model.StatusProcessing {
+	if task.Status != model.StatusProcessing {
 		return ErrSegmentsNotReady
 	}
 
@@ -116,19 +115,28 @@ func (t *TaskServer) CompleteSegments(ctx context.Context, taskID uuid.UUID) err
 		return err
 	}
 	if advanced {
-		return nil
+		// 先提交上传确认，再逐片派发。派发失败不回退到转码阶段。
+		return t.DispatchSegments(ctx, taskID)
 	}
 	// 并发请求可能已完成同一次阶段切换。
 	current, err := t.st.Get(ctx, taskID)
 	if err != nil {
 		return err
 	}
-	if !segmentUploadsConfirmed(current.Stage) {
-		return ErrSegmentsNotReady
-	}
-	return nil
+	return t.resumeSegmentDispatch(ctx, current)
 }
 
-func segmentUploadsConfirmed(stage string) bool {
-	return stage == "transcribe-long" || stage == "merge"
+// 重复通知不再向 02 确认 WAV。只补发仍为 pending 的切片，已进入合并则忽略。
+func (t *TaskServer) resumeSegmentDispatch(ctx context.Context, task model.Task) error {
+	switch task.Stage {
+	case "transcribe-long":
+		if task.Status == model.StatusPending {
+			return t.DispatchSegments(ctx, task.TaskID)
+		}
+		return nil
+	case "merge":
+		return nil
+	default:
+		return ErrSegmentsNotReady
+	}
 }
