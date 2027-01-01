@@ -39,10 +39,16 @@ func (w *MergeWorker) Handle(ctx context.Context, msg MergeMessage) error {
 		return err
 	}
 	if err := mergeAndUpload(ctx, msg); err != nil {
-		return errors.Join(err, w.rp.Report(ctx, msg.JobID, "failed"))
+		if reportErr := w.rp.Report(ctx, msg.JobID, "failed"); reportErr != nil {
+			return errors.Join(err, reportErr)
+		}
+		return errors.Join(ErrMergeFailureReported, err)
 	}
 	return w.rp.Report(ctx, msg.JobID, "completed")
 }
+
+// ErrMergeFailureReported 表示合并失败，但 03 已确认收到 failed，可以结束这条消息。
+var ErrMergeFailureReported = errors.New("merge failure reported")
 
 func mergeAndUpload(ctx context.Context, msg MergeMessage) error {
 	parts := make([]transcript.Part, len(msg.Segments))
